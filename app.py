@@ -81,7 +81,7 @@ from src.wechat_draft import (
     push_existing_draft_to_wechat,
     regenerate_draft,
 )
-from src.writer import run_agy_stream_prompt
+from src.writer import audit_article_quality, run_agy_stream_prompt
 
 scheduler = AsyncIOScheduler()
 
@@ -499,7 +499,16 @@ async def api_update_draft(draft_id: int, body: DraftUpdateIn) -> dict[str, Any]
             raise ValueError(f"草稿 #{draft_id} 不存在")
         style = body.theme_style or existing.get("theme_style") or "ocean_blue"
         html_out, fmt_stats = markdown_to_wechat_html_with_stats(body.markdown, style, existing["account_name"])
-        q_rep = dict(existing.get("quality_report") or {})
+        prev_qr = existing.get("quality_report") or {}
+        q_rep = audit_article_quality(
+            body.markdown,
+            cliche_removed=int(prev_qr.get("cliche_removed") or 0),
+            deep_chars=int(prev_qr.get("deep_source_chars") or 0),
+            title=body.title.strip(),
+            topic_is_live=not bool(prev_qr.get("freshness_warning")),
+        )
+        if prev_qr.get("deep_polished"):
+            q_rep["deep_polished"] = True
         q_rep.update(fmt_stats)
 
         # Regenerate 900x383 cover whenever title or theme changes

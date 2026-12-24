@@ -1270,6 +1270,10 @@ function renderDrafts() {
     const qTags = [];
     if (qr.human_score) qTags.push(`<span class="tag tag-green">人声度 ${qr.human_score}</span>`);
     if (qr.cjk_chars) qTags.push(`<span class="tag">${qr.cjk_chars} 字</span>`);
+    if (qr.title_ok === true) qTags.push(`<span class="tag tag-green">标题合规</span>`);
+    else if (Array.isArray(qr.title_warnings) && qr.title_warnings.length) qTags.push(`<span class="tag tag-red" title="${esc(qr.title_warnings.join('；'))}">⚠ 标题提醒</span>`);
+    if (qr.original_advice) qTags.push(`<span class="tag ${qr.original_eligible ? 'tag-green' : 'tag-orange'}" title="${esc(qr.original_advice)}">${qr.original_eligible ? '可申原创' : esc(qr.original_advice.slice(0, 16))}</span>`);
+    if (qr.freshness_warning) qTags.push(`<span class="tag tag-orange" title="${esc(qr.freshness_warning)}">⚠ 核对时效</span>`);
     if (qr.punctuation_fixes) qTags.push(`<span class="tag tag-blue">标点纠错 ${qr.punctuation_fixes}</span>`);
     if (qr.deep_source_chars) qTags.push(`<span class="tag tag-purple">深采原文 ${qr.deep_source_chars}字</span>`);
     if (qr.deep_polished) qTags.push(`<span class="tag tag-green">二轮去AI味</span>`);

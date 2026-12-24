@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import tempfile
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -102,8 +103,99 @@ def scrub_ai_cliches(text: str) -> tuple[str, int]:
     return out.strip(), hits
 
 
-def audit_article_quality(markdown_text: str, cliche_removed: int = 0, deep_chars: int = 0) -> dict[str, Any]:
-    """Compute transparent editorial quality & AI-tone diagnostics (0-cost local audit)."""
+# WeChat Official Account Compliance Rules (distilled from mp.weixin.qq.com / developers.weixin.qq.com / kf.qq.com)
+WECHAT_OFFICIAL_COMPLIANCE_RULES = """【微信公众平台官方规范硬红线（防「标题优化提醒 / 过时信息仅自己可见 / 滥用原创 / 推荐降权」）】
+1. 标题必须符合 WWH 清晰原则（严禁触发「文章标题优化提醒」）：
+   - 必须交代清楚「谁（Who）+ 发生了什么具体事或核心结果（What）」，让读者与推荐算法只看标题就能判断全文内容；
+   - 严禁空悬念标题党（禁止只写“XXX突然官宣”“XXX终于回应了”“原因曝光了”“竟然发生这种事”“看完即删”等藏掉关键信息的写法）；
+   - 严禁模仿官方红头文件通知语气、严禁对公众人物负面做含糊混淆、严禁恐吓夸大或用空格/特殊符号拆字；
+   - 正文前 3 段必须直接回应标题承诺的核心事实，严禁文不对题。
+2. 时效真实性（严禁触发「过时信息被处理为仅自己可见」）：
+   - 明确以当前日期为时间基准，绝不把往年旧闻、过期活动或已失效政策写成“刚刚突发”；
+   - 如引用历史背景或旧案例，必须写明具体年份/月份，与当前事件明确区分。
+3. 远离「低质/不推荐」雷区：
+   - 严禁正文夹带任何微信号、二维码、强制关注/转发才能看全文等违规导流话术；
+   - 保证信息增量与完整论证结构，不做无观点的短快讯拼凑。"""
+
+CLICKBAIT_TITLE_PATTERNS: list[tuple[str, str]] = [
+    (r"(?:突然官宣|终于回应了|原因曝光了|真相曝光了|最新回应来了)$", "结尾留空悬念、缺少关键结果信息"),
+    (r"(?:看完即删|马上删除|内部流出|绝密通知|紧急通知|全网震惊|惊呆了|太吓人了)", "涉嫌煽动夸大或混淆官方通知语气"),
+    (r"(?:竟然发生这种事|千万别错过|不看后悔|所有人注意)", "缺少具体主体与事件核心信息"),
+    (r"[!！?？]{2,}", "标点连续堆砌易触发低质标题降权"),
+]
+
+NON_ORIGINAL_HINTS = (
+    "招募任务",
+    "包邮送到家",
+    "点击下方链接",
+    "扫码领取",
+    "限时特惠",
+    "立即抢购",
+    "免责声明：本文转自",
+)
+
+
+def audit_wechat_compliance(
+    title: str,
+    markdown_text: str,
+    human_score: int = 85,
+    cjk_chars: int = 0,
+    h2_count: int = 0,
+    ai_patterns: list[str] | None = None,
+    topic_is_live: bool = True,
+) -> dict[str, Any]:
+    """Audit a draft against official WeChat Official Account rules (title clarity, originality safety, freshness)."""
+    t = (title or "").strip()
+    md = markdown_text or ""
+    title_warnings: list[str] = []
+
+    if len(t) < 10:
+        title_warnings.append("标题过短（<10字），可能缺少关键信息")
+    if len(t) > 36:
+        title_warnings.append("标题偏长（>36字），移动端易折行截断")
+    for pat, reason in CLICKBAIT_TITLE_PATTERNS:
+        if re.search(pat, t):
+            title_warnings.append(reason)
+
+    # Originality safety check (prevents triggering '滥用原创声明' penalty)
+    orig_risks: list[str] = []
+    if cjk_chars < 800:
+        orig_risks.append(f"字数偏短({cjk_chars}字)")
+    if h2_count < 2:
+        orig_risks.append("结构层次较少")
+    if human_score < 80:
+        orig_risks.append(f"人声度偏低({human_score})")
+    if ai_patterns and len(ai_patterns) >= 2:
+        orig_risks.append("AI句式偏多")
+    if any(k in md or k in t for k in NON_ORIGINAL_HINTS):
+        orig_risks.append("含推广/搬运特征词")
+
+    original_eligible = len(orig_risks) == 0
+    original_advice = (
+        "可申原创（建议人工终审事实后勾选）"
+        if original_eligible
+        else "慎勾原创：" + "、".join(orig_risks)
+    )
+
+    freshness_warning = "" if topic_is_live else "关联素材已下榜，发文前请核实事件时间防「过时信息」处理"
+
+    return {
+        "title_ok": len(title_warnings) == 0,
+        "title_warnings": title_warnings,
+        "original_eligible": original_eligible,
+        "original_advice": original_advice,
+        "freshness_warning": freshness_warning,
+    }
+
+
+def audit_article_quality(
+    markdown_text: str,
+    cliche_removed: int = 0,
+    deep_chars: int = 0,
+    title: str = "",
+    topic_is_live: bool = True,
+) -> dict[str, Any]:
+    """Compute transparent editorial quality, AI-tone & WeChat official compliance diagnostics (0-cost local audit)."""
     plain = re.sub(r"[#>*`\[\]()\-]+", "", markdown_text or "")
     cjk_chars = len(re.findall(r"[\u4e00-\u9fff]", plain))
     paras = [p.strip() for p in re.split(r"\n\s*\n", (markdown_text or "").strip()) if p.strip()]
@@ -129,6 +221,16 @@ def audit_article_quality(markdown_text: str, cliche_removed: int = 0, deep_char
         score = min(99, score + 4)
     score = max(55, min(99, score))
 
+    comp = audit_wechat_compliance(
+        title=title,
+        markdown_text=markdown_text,
+        human_score=score,
+        cjk_chars=cjk_chars,
+        h2_count=h2_count,
+        ai_patterns=structure_hits,
+        topic_is_live=topic_is_live,
+    )
+
     return {
         "cjk_chars": cjk_chars,
         "paragraph_count": len(paras),
@@ -139,6 +241,7 @@ def audit_article_quality(markdown_text: str, cliche_removed: int = 0, deep_char
         "ai_patterns_remaining": structure_hits,
         "deep_source_chars": deep_chars,
         "human_score": score,
+        **comp,
     }
 
 
@@ -274,7 +377,10 @@ def cook_dish_for_window(
             f"- 段落推进骨架：{skel_str or '现场切入 → 拆解账目与底层原因 → 正反声音 → 落地建议'}"
         )
 
-    prompt = f"""你现在是公众号『{account['name']}』的资深主笔，请根据主编选定的热点素材与一手原文肉料撰写一篇原创推文（定位：{role_label}）。
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    any_live = any(t.get("is_live", True) is not False for t in topics)
+
+    prompt = f"""你现在是公众号『{account['name']}』的资深主笔，请根据主编选定的热点素材与一手原文肉料撰写一篇原创推文（定位：{role_label}，当前日期：{today_str}）。
 重要：不要调用任何工具，不要读写任何文件，直接按 JSON Schema 输出结果。
 
 【本公众号定位】
@@ -293,22 +399,24 @@ def cook_dish_for_window(
 
 {HUMANIZER_ZH_RULES}
 
+{WECHAT_OFFICIAL_COMPLIANCE_RULES}
+
 【结构与交付要求】
-1. **5 个不同公式的备选标题**（写入 `title_candidates`）：分别采用「数字反差」「痛点提问」「生活账单」「情绪共鸣」「热点借势」5 种思路，每条 16–28 字，不夸张造谣；再选出最优 1 条填到 `title`。
-2. **前 3 句抓人防跳出**：严禁宏大背景开场，第一段直接落到本次事件最扎眼的具体细节、时间线或现实账目上。
+1. **5 个不同公式的备选标题**（写入 `title_candidates`）：分别采用「数字反差」「痛点提问」「生活账单」「情绪共鸣」「热点借势」5 种思路，每条 16–28 字，**必须写清 Who+What 核心信息，拒绝空悬念标题党**；再选出最优 1 条填到 `title`。
+2. **前 3 句抓人防跳出**：严禁宏大背景开场，第一段直接落到本次事件最扎眼的具体细节、时间线或现实账目上，立刻兑现标题。
 3. **高完读正文**（{'850–1200字轻快好读' if article_role == 'sub' else '1250–1850字扎实展开'}）：短段落（每段不超过 3–4 句），穿插 3 个有信息增量而非空话的 `## 小标题`、1–2 处 `> 金句或关键数据摘录`，关键数字/结论用 `**加粗**`；不要在首行重复 `# 标题`，不要加任何系统说明。
 """
 
     engine = get_writer_engine()
     if engine == "local":
         return _fallback_cook(
-            topics, account, final_ingredients, voices_blocks, cooking_angle, chef_note, recipe_summary, deep_info["total_chars"]
+            topics, account, final_ingredients, voices_blocks, cooking_angle, chef_note, recipe_summary, deep_info["total_chars"], any_live
         )
 
     if engine == "agy":
-        out = _cook_with_agy(prompt, topic_titles[0], recipe_summary, deep_info["total_chars"])
+        out = _cook_with_agy(prompt, topic_titles[0], recipe_summary, deep_info["total_chars"], any_live)
     else:
-        out = _cook_with_gemini(prompt, topic_titles[0], recipe_summary, deep_info["total_chars"])
+        out = _cook_with_gemini(prompt, topic_titles[0], recipe_summary, deep_info["total_chars"], any_live)
 
     # Optional 2nd-pass Humanizer-zh refinement (only when user toggles deep_polish ON to preserve quota)
     if deep_polish and engine in ("agy", "gemini") and out.get("markdown"):
@@ -319,7 +427,11 @@ def cook_dish_for_window(
                 out["markdown"] = cleaned_md
                 prev_hits = int((out.get("quality_report") or {}).get("cliche_removed", 0))
                 out["quality_report"] = audit_article_quality(
-                    cleaned_md, cliche_removed=prev_hits + extra_hits, deep_chars=deep_info["total_chars"]
+                    cleaned_md,
+                    cliche_removed=prev_hits + extra_hits,
+                    deep_chars=deep_info["total_chars"],
+                    title=out.get("title", ""),
+                    topic_is_live=any_live,
                 )
                 out["quality_report"]["deep_polished"] = True
         except Exception:
@@ -357,7 +469,7 @@ def _run_humanizer_second_pass(markdown_text: str, account: dict[str, Any], engi
     return (resp.text or "").strip()
 
 
-def _cook_with_gemini(prompt: str, fallback_title: str, recipe_summary: str, deep_chars: int) -> dict[str, Any]:
+def _cook_with_gemini(prompt: str, fallback_title: str, recipe_summary: str, deep_chars: int, topic_is_live: bool = True) -> dict[str, Any]:
     api_key = get_gemini_api_key()
     if not api_key:
         raise RuntimeError("当前写作引擎为 Gemini API，但尚未配置 GEMINI_API_KEY。请在设置填入密钥，或切换为 Antigravity CLI (agy)。")
@@ -386,7 +498,13 @@ def _cook_with_gemini(prompt: str, fallback_title: str, recipe_summary: str, dee
         "digest": digest,
         "markdown": md_body,
         "recipe_note": recipe_summary,
-        "quality_report": audit_article_quality(md_body, cliche_removed=md_hits + t_hits + d_hits, deep_chars=deep_chars),
+        "quality_report": audit_article_quality(
+            md_body,
+            cliche_removed=md_hits + t_hits + d_hits,
+            deep_chars=deep_chars,
+            title=main_title,
+            topic_is_live=topic_is_live,
+        ),
         "mode": "gemini",
     }
 
@@ -492,7 +610,7 @@ def run_agy_stream_prompt(prompt: str, schema: dict[str, Any] | None = None, tim
     return last_result
 
 
-def _cook_with_agy(prompt: str, fallback_title: str, recipe_summary: str, deep_chars: int) -> dict[str, Any]:
+def _cook_with_agy(prompt: str, fallback_title: str, recipe_summary: str, deep_chars: int, topic_is_live: bool = True) -> dict[str, Any]:
     result = run_agy_stream_prompt(prompt, schema=_agy_article_schema(), timeout_sec=180)
     data = result.get("structured_output")
     if not isinstance(data, dict):
@@ -513,7 +631,13 @@ def _cook_with_agy(prompt: str, fallback_title: str, recipe_summary: str, deep_c
         "digest": digest,
         "markdown": md_body,
         "recipe_note": recipe_summary,
-        "quality_report": audit_article_quality(md_body, cliche_removed=md_hits + t_hits + d_hits, deep_chars=deep_chars),
+        "quality_report": audit_article_quality(
+            md_body,
+            cliche_removed=md_hits + t_hits + d_hits,
+            deep_chars=deep_chars,
+            title=main_title,
+            topic_is_live=topic_is_live,
+        ),
         "mode": "agy",
     }
 
@@ -527,6 +651,7 @@ def _fallback_cook(
     chef_note: str,
     recipe_summary: str,
     deep_chars: int = 0,
+    topic_is_live: bool = True,
 ) -> dict[str, Any]:
     lead_title = topics[0]["title"][:18]
     combo_suffix = f"等{len(topics)}条热点串联解读" if len(topics) > 1 else "背后的真实账本"
@@ -559,7 +684,9 @@ def _fallback_cook(
         "digest": digest,
         "markdown": cleaned_md,
         "recipe_note": recipe_summary,
-        "quality_report": audit_article_quality(cleaned_md, cliche_removed=hits, deep_chars=deep_chars),
+        "quality_report": audit_article_quality(
+            cleaned_md, cliche_removed=hits, deep_chars=deep_chars, title=title, topic_is_live=topic_is_live
+        ),
         "mode": "local_fallback",
     }
 
