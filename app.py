@@ -1,0 +1,655 @@
+from __future__ import annotations
+
+import asyncio
+from collections import Counter
+import sys
+from datetime import datetime
+from contextlib import asynccontextmanager
+from typing import Any
+
+import uvicorn
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.cron import CronTrigger
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from src.analytics import (
+    build_sample_import_csv,
+    generate_diagnostic_report,
+    get_analytics_dashboard,
+    get_api_monitor_dashboard,
+    import_metrics_file,
+    sync_verified_accounts_datacube,
+    test_account_api_connection,
+)
+from src.analyzer import analyze_pending_topics
+from src.benchmark import (
+    get_benchmark_dashboard,
+    import_benchmark_file,
+    init_benchmark_tables,
+    parse_and_teardown_wechat_url,
+    seed_benchmark_demo,
+)
+from src.config import (
+    ASSETS_DIR,
+    PLATFORM_POOLS,
+    PREVIEW_DIR,
+    STATIC_DIR,
+    get_agy_model,
+    get_agy_path,
+    get_fetch_cron_hours,
+    get_gemini_api_key,
+    get_gemini_model,
+    get_host_port,
+    get_hot_api_base,
+    get_wechat_api_base,
+    get_writer_engine,
+    is_dry_run,
+    is_scheduler_enabled,
+    set_env_key,
+)
+from src.cover_gen import ensure_default_cover
+from src.db import (
+    INGREDIENT_BASKETS,
+    clear_demo_data,
+    create_or_update_account,
+    delete_account,
+    delete_draft,
+    get_cache,
+    get_conn,
+    get_draft,
+    has_demo_data,
+    init_db,
+    insert_raw_topics,
+    list_accounts,
+    list_draft_dates,
+    list_drafts,
+    list_topics,
+    seed_demo_data,
+    set_cache,
+    update_draft_content,
+)
+from src.fetcher import fetch_all_hot_topics
+from src.formatter import THEMES, build_standalone_preview_page, markdown_to_wechat_html
+from src.wechat_draft import (
+    batch_generate_and_push,
+    cook_and_dispatch_order,
+    generate_and_push_single,
+    one_click_generate_for_account,
+    push_existing_draft_to_wechat,
+    regenerate_draft,
+)
+from src.writer import run_agy_stream_prompt
+
+scheduler = AsyncIOScheduler()
+
+
+async def scheduled_fetch_and_analyze_job() -> None:
+    res = await fetch_all_hot_topics()
+    insert_raw_topics(res.get("items", []))
+    await asyncio.to_thread(analyze_pending_topics)
+    set_cache("last_fetch_at", datetime.now().strftime("%Y-%m-%d %H:%M:%S"), 30 * 86400)
+
+
+def _apply_scheduler_config() -> None:
+    enabled = is_scheduler_enabled()
+    hours = get_fetch_cron_hours()
+    if enabled:
+        if not scheduler.running:
+            scheduler.start()
+        scheduler.add_job(
+            scheduled_fetch_and_analyze_job,
+            CronTrigger(hour=hours, minute=0),
+            id="daily_hot_fetch",
+            replace_existing=True,
+        )
+    else:
+        if scheduler.running and scheduler.get_job("daily_hot_fetch"):
+            scheduler.remove_job("daily_hot_fetch")
+
+
+def _get_next_auto_fetch_at() -> str:
+    if not is_scheduler_enabled():
+        return ""
+    job = scheduler.get_job("daily_hot_fetch") if scheduler.running else None
+    if job and job.next_run_time:
+        return job.next_run_time.strftime("%Y-%m-%d %H:%M:%S")
+    return ""
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    ensure_default_cover()
+    init_db()
+    init_benchmark_tables()
+    seed_demo_data(force=False)
+    seed_benchmark_demo(force=False)
+    if len(list_topics(limit=20)) < 15:
+        try:
+            await scheduled_fetch_and_analyze_job()
+        except Exception:
+            pass
+    if is_scheduler_enabled():
+        hours = get_fetch_cron_hours()
+        scheduler.add_job(
+            scheduled_fetch_and_analyze_job,
+            CronTrigger(hour=hours, minute=0),
+            id="daily_hot_fetch",
+            replace_existing=True,
+        )
+        scheduler.start()
+    yield
+    if scheduler.running:
+        scheduler.shutdown(wait=False)
+
+
+app = FastAPI(title="WeChat Matrix Console", version="3.0.0", lifespan=lifespan)
+
+app.mount("/previews", StaticFiles(directory=str(PREVIEW_DIR)), name="previews")
+app.mount("/assets", StaticFiles(directory=str(ASSETS_DIR)), name="assets")
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+class SettingsUpdateIn(BaseModel):
+    dry_run: bool | None = None
+    wechat_api_base: str | None = None
+    gemini_api_key: str | None = None
+    writer_engine: str | None = None
+    agy_model: str | None = None
+    scheduler_enabled: bool | None = None
+    fetch_cron_hours: str | None = None
+
+
+class ManualTopicsIn(BaseModel):
+    platform_pool: str = "小红书"
+    source_name: str = "小红书·生活精选"
+    raw_excerpt: str = ""
+    lines: list[str] = Field(default_factory=list)
+
+
+class CookOrderIn(BaseModel):
+    topic_ids: list[int]
+    account_ids: list[int]
+    chosen_ingredients: list[str] = Field(default_factory=list)
+    cooking_angle: str = ""
+    chef_note: str = ""
+    push_to_draft_box: bool = True
+
+
+class BenchmarkUrlIn(BaseModel):
+    url: str
+    fallback_account: str = ""
+
+
+class DraftUpdateIn(BaseModel):
+    title: str
+    digest: str = ""
+    markdown: str
+    theme_style: str | None = None
+
+
+class DraftRegenerateIn(BaseModel):
+    cooking_angle: str = ""
+    chef_note: str = ""
+    push_to_draft_box: bool = False
+
+
+class PreviewMarkdownIn(BaseModel):
+    markdown: str
+    theme_style: str = "ocean_blue"
+    account_name: str = ""
+
+
+class AnalyticsReportIn(BaseModel):
+    days: int = 7
+    account_id: int | None = None
+
+
+class SyncOfficialIn(BaseModel):
+    days: int = 7
+    account_id: int | None = None
+
+
+class AccountIn(BaseModel):
+    name: str
+    platform_pool: str = "知乎"
+    appid: str = ""
+    secret: str = ""
+    is_verified: bool = False
+    persona: str = ""
+    preferred_themes: list[str] | str = Field(default_factory=list)
+    theme_color: str = "ocean_blue"
+    cover_path: str = "assets/default_cover.jpg"
+    enabled: bool = True
+    prompt_template: str = ""
+    audience_profile: str = ""
+    region_focus: str = ""
+    main_article_rule: str = "正常采集热点新闻深度改写"
+    sub_enabled: bool = True
+    sub_category: str = "地域类别"
+    sub_article_rule: str = "结合本号地域倾向抓取本地生活或地域话题生成副稿"
+
+
+@app.get("/", include_in_schema=False)
+async def serve_console():
+    return FileResponse(
+        STATIC_DIR / "index.html",
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
+    )
+
+
+@app.get("/api/system/status")
+async def api_system_status() -> dict[str, Any]:
+    agy_path = get_agy_path()
+    return {
+        "dry_run": is_dry_run(),
+        "writer_engine": get_writer_engine(),
+        "agy_installed": bool(agy_path),
+        "agy_path": agy_path,
+        "agy_model": get_agy_model(),
+        "gemini_configured": bool(get_gemini_api_key()),
+        "gemini_model": get_gemini_model(),
+        "wechat_api_base": get_wechat_api_base(),
+        "hot_api_base": get_hot_api_base(),
+        "scheduler_enabled": is_scheduler_enabled(),
+        "fetch_cron_hours": get_fetch_cron_hours(),
+        "next_auto_fetch_at": _get_next_auto_fetch_at(),
+        "last_fetch_at": get_cache("last_fetch_at") or "",
+        "has_demo_data": has_demo_data(),
+        "themes": {k: v["label"] for k, v in THEMES.items()},
+        "platform_pools": PLATFORM_POOLS,
+        "ingredient_baskets": INGREDIENT_BASKETS,
+    }
+
+
+@app.post("/api/system/settings")
+async def api_update_settings(body: SettingsUpdateIn) -> dict[str, Any]:
+    if body.dry_run is not None:
+        set_env_key("DRY_RUN", "true" if body.dry_run else "false")
+    if body.wechat_api_base is not None and body.wechat_api_base.strip():
+        set_env_key("WECHAT_API_BASE", body.wechat_api_base.strip())
+    if body.gemini_api_key is not None:
+        set_env_key("GEMINI_API_KEY", body.gemini_api_key.strip())
+    if body.writer_engine is not None and body.writer_engine.strip().lower() in ("agy", "gemini", "local"):
+        set_env_key("WRITER_ENGINE", body.writer_engine.strip().lower())
+    if body.agy_model is not None:
+        set_env_key("AGY_MODEL", body.agy_model.strip())
+    if body.scheduler_enabled is not None:
+        set_env_key("ENABLE_SCHEDULER", "true" if body.scheduler_enabled else "false")
+    if body.fetch_cron_hours is not None and body.fetch_cron_hours.strip():
+        set_env_key("FETCH_CRON_HOURS", body.fetch_cron_hours.strip())
+    if body.scheduler_enabled is not None or body.fetch_cron_hours is not None:
+        _apply_scheduler_config()
+    return await api_system_status()
+
+
+@app.post("/api/system/test-agy")
+async def api_test_agy() -> dict[str, Any]:
+    try:
+        res = await asyncio.to_thread(
+            run_agy_stream_prompt,
+            "Reply with exactly: OK",
+            None,
+            45,
+        )
+        return {
+            "ok": True,
+            "response": (res.get("response") or "").strip(),
+            "duration_seconds": res.get("duration_seconds"),
+            "usage": res.get("usage"),
+        }
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+@app.delete("/api/demo-data")
+async def api_clear_demo_data() -> dict[str, Any]:
+    deleted = clear_demo_data()
+    with get_conn() as conn:
+        conn.execute("DELETE FROM benchmark_articles WHERE is_demo = 1")
+        conn.execute("DELETE FROM benchmark_accounts WHERE is_demo = 1")
+    return {"ok": True, "deleted": deleted, "has_demo_data": has_demo_data()}
+
+
+@app.post("/api/demo-data/reset")
+async def api_reset_demo_data() -> dict[str, Any]:
+    seed_demo_data(force=True)
+    seed_benchmark_demo(force=True)
+    await scheduled_fetch_and_analyze_job()
+    return {"ok": True, "has_demo_data": has_demo_data()}
+
+
+@app.get("/api/topics")
+async def api_list_topics(
+    source_name: str = Query("全部"),
+    category_basket: str = Query("全部"),
+    platform_pool: str = Query("全部"),
+    search: str = Query(""),
+    min_weight: int = Query(0, ge=0, le=100),
+    limit: int = Query(220, ge=1, le=400),
+) -> dict[str, Any]:
+    all_unfiltered = list_topics(limit=400)
+    basket_counts = Counter(x.get("category_basket", "社会民生") for x in all_unfiltered)
+    channel_counts = Counter(x.get("source_name", "热榜") for x in all_unfiltered)
+    items = list_topics(
+        category_basket=category_basket,
+        platform_pool=platform_pool,
+        search=search,
+        min_weight=min_weight,
+        limit=limit,
+    )
+    if source_name and source_name != "全部":
+        items = [x for x in items if x.get("source_name") == source_name]
+    return {
+        "items": items,
+        "total": len(items),
+        "all_total": len(all_unfiltered),
+        "basket_counts": dict(basket_counts),
+        "channel_counts": dict(channel_counts),
+    }
+
+
+@app.post("/api/topics/fetch-and-analyze")
+async def api_fetch_and_analyze() -> dict[str, Any]:
+    fetched = await fetch_all_hot_topics()
+    raw_items = fetched.get("items", [])
+    inserted_ids = insert_raw_topics(raw_items)
+    analysis_res = await asyncio.to_thread(analyze_pending_topics)
+    set_cache("last_fetch_at", datetime.now().strftime("%Y-%m-%d %H:%M:%S"), 30 * 86400)
+    return {
+        "fetched_raw": len(raw_items),
+        "inserted_new": len(inserted_ids),
+        "analyzed_count": analysis_res.get("analyzed_count", 0),
+        "analysis_mode": analysis_res.get("mode"),
+        "notice": analysis_res.get("notice", ""),
+        "sources": fetched.get("sources", []),
+    }
+
+
+@app.post("/api/topics/manual")
+async def api_manual_import_topics(body: ManualTopicsIn) -> dict[str, Any]:
+    raw_items = [
+        {
+            "title": line.strip(),
+            "platform_pool": body.platform_pool,
+            "source_name": body.source_name or "小红书·生活精选",
+            "raw_heat": "编辑精选",
+            "raw_excerpt": body.raw_excerpt.strip(),
+        }
+        for line in body.lines
+        if line.strip()
+    ]
+    if not raw_items:
+        raise HTTPException(status_code=400, detail="请输入至少一条标题")
+    inserted_ids = insert_raw_topics(raw_items)
+    analysis_res = await asyncio.to_thread(analyze_pending_topics)
+    set_cache("last_fetch_at", datetime.now().strftime("%Y-%m-%d %H:%M:%S"), 30 * 86400)
+    return {
+        "inserted_new": len(inserted_ids),
+        "analyzed_count": analysis_res.get("analyzed_count", 0),
+        "notice": analysis_res.get("notice", ""),
+    }
+
+
+@app.post("/api/drafts/cook")
+async def api_cook_order(body: CookOrderIn) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(
+            cook_and_dispatch_order,
+            body.topic_ids,
+            body.account_ids,
+            body.chosen_ingredients,
+            body.cooking_angle,
+            body.chef_note,
+            body.push_to_draft_box,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/drafts")
+async def api_list_drafts(
+    account_id: int | None = Query(None),
+    status: str = Query("all"),
+    date_str: str = Query(""),
+    scope: str = Query("all"),
+) -> dict[str, Any]:
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    items = list_drafts(account_id=account_id, status=status, date_str=date_str, scope=scope)
+    dates = list_draft_dates()
+    today_total = sum(d["total"] for d in dates if d["date"] == today_str)
+    history_total = sum(d["total"] for d in dates if d["date"] < today_str)
+    return {
+        "items": items,
+        "total": len(items),
+        "today": today_str,
+        "today_total": today_total,
+        "history_total": history_total,
+        "all_total": today_total + history_total,
+        "dates": dates,
+    }
+
+
+@app.get("/api/drafts/{draft_id}")
+async def api_get_draft(draft_id: int) -> dict[str, Any]:
+    d = get_draft(draft_id)
+    if not d:
+        raise HTTPException(status_code=404, detail="草稿不存在")
+    return d
+
+
+@app.delete("/api/drafts/{draft_id}")
+async def api_delete_draft(draft_id: int) -> dict[str, Any]:
+    deleted = delete_draft(draft_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="草稿不存在")
+    pf = (deleted.get("preview_file") or "").strip()
+    if pf.startswith("/previews/"):
+        fname = pf.split("/previews/", 1)[1]
+        if "/" not in fname and "\\" not in fname and ".." not in fname:
+            target = (PREVIEW_DIR / fname).resolve()
+            if target.parent == PREVIEW_DIR.resolve() and target.exists():
+                try:
+                    target.unlink()
+                except Exception:
+                    pass
+    return {"ok": True, "deleted_id": draft_id}
+
+
+@app.post("/api/drafts/{draft_id}/regenerate")
+async def api_regenerate_draft(draft_id: int, body: DraftRegenerateIn) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(
+            regenerate_draft,
+            draft_id,
+            body.cooking_angle,
+            body.chef_note,
+            body.push_to_draft_box,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/drafts/preview-markdown")
+async def api_preview_markdown(body: PreviewMarkdownIn) -> dict[str, str]:
+    return {"html_content": markdown_to_wechat_html(body.markdown, body.theme_style, body.account_name)}
+
+
+@app.put("/api/drafts/{draft_id}")
+async def api_update_draft(draft_id: int, body: DraftUpdateIn) -> dict[str, Any]:
+    try:
+        updated = update_draft_content(draft_id, body.title, body.digest, body.markdown, body.theme_style)
+        # Refresh standalone preview file immediately so edits show up on preview link
+        pf = (updated.get("preview_file") or "").strip()
+        if pf.startswith("/previews/"):
+            fname = pf.split("/previews/", 1)[1]
+            target = (PREVIEW_DIR / fname).resolve()
+            if target.parent == PREVIEW_DIR.resolve():
+                standalone = build_standalone_preview_page(
+                    title=updated["title"],
+                    digest=updated["digest"],
+                    account_name=updated["account_name"],
+                    wechat_html=updated["html_content"],
+                )
+                target.write_text(standalone, encoding="utf-8")
+        return updated
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/drafts/{draft_id}/push")
+async def api_push_draft(draft_id: int) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(push_existing_draft_to_wechat, draft_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+# ---------------- Own Matrix Retention Analytics ----------------
+@app.get("/api/analytics/dashboard")
+async def api_analytics_dashboard(
+    days: int = Query(7, ge=1, le=90),
+    account_id: int | None = Query(None),
+) -> dict[str, Any]:
+    return get_analytics_dashboard(days=days, account_id=account_id)
+
+
+@app.post("/api/analytics/report")
+async def api_analytics_report(body: AnalyticsReportIn) -> dict[str, Any]:
+    return await asyncio.to_thread(generate_diagnostic_report, body.days, body.account_id)
+
+
+@app.post("/api/analytics/sync-official")
+async def api_sync_official(body: SyncOfficialIn) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(sync_verified_accounts_datacube, body.days, body.account_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/wechat-api/monitor")
+async def api_wechat_api_monitor(
+    account_id: int | None = Query(None),
+    limit: int = Query(60, ge=1, le=200),
+) -> dict[str, Any]:
+    return get_api_monitor_dashboard(account_id=account_id, limit=limit)
+
+
+@app.post("/api/wechat-api/test-account/{account_id}")
+async def api_wechat_test_account(account_id: int) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(test_account_api_connection, account_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/analytics/import")
+async def api_import_excel_csv(
+    account_id: int = Form(...),
+    file: UploadFile = File(...),
+) -> dict[str, Any]:
+    raw = await file.read()
+    try:
+        return import_metrics_file(account_id=account_id, filename=file.filename or "upload.csv", raw_bytes=raw)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/analytics/sample-csv")
+async def api_sample_csv():
+    return PlainTextResponse(
+        content=build_sample_import_csv(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=wechat_stats_sample.csv"},
+    )
+
+
+# ---------------- Competitor / Benchmark Account Analytics ----------------
+@app.get("/api/benchmark/dashboard")
+async def api_benchmark_dashboard(account_name: str = Query("")) -> dict[str, Any]:
+    return get_benchmark_dashboard(account_name=account_name)
+
+
+@app.post("/api/benchmark/parse-url")
+async def api_benchmark_parse_url(body: BenchmarkUrlIn) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(parse_and_teardown_wechat_url, body.url, body.fallback_account)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/benchmark/import")
+async def api_benchmark_import(
+    default_account: str = Form("同行对标号"),
+    file: UploadFile = File(...),
+) -> dict[str, Any]:
+    raw = await file.read()
+    try:
+        return await asyncio.to_thread(import_benchmark_file, raw, file.filename or "rival.csv", default_account)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/benchmark/sample-csv")
+async def api_benchmark_sample_csv():
+    sample = (
+        "\ufeff公众号名称,文章标题,发布日期,阅读数,点赞数,在看数,文章链接\n"
+        "半佛仙人,为什么现在的年轻人连奶茶溢价都不交了,2026-12-22,10w+,3120,1850,https://mp.weixin.qq.com/\n"
+        "人物,35岁离开大厂后，我在县城开了一家不招人的小店,2026-12-20,96500,2480,1640,https://mp.weixin.qq.com/\n"
+    )
+    return PlainTextResponse(
+        content=sample,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=rival_accounts_sample.csv"},
+    )
+
+
+# ---------------- Own Matrix Accounts CRUD ----------------
+@app.get("/api/accounts")
+async def api_list_accounts() -> dict[str, Any]:
+    items = list_accounts(only_enabled=False)
+    return {"items": items, "total": len(items)}
+
+
+@app.post("/api/accounts")
+async def api_create_account(body: AccountIn) -> dict[str, Any]:
+    try:
+        return create_or_update_account(body.model_dump(), account_id=None)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"保存公众号失败: {exc}") from exc
+
+
+@app.put("/api/accounts/{account_id}")
+async def api_update_account(account_id: int, body: AccountIn) -> dict[str, Any]:
+    try:
+        return create_or_update_account(body.model_dump(), account_id=account_id)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"更新公众号失败: {exc}") from exc
+
+
+@app.delete("/api/accounts/{account_id}")
+async def api_delete_account(account_id: int) -> dict[str, Any]:
+    delete_account(account_id)
+    return {"ok": True}
+
+
+@app.post("/api/accounts/{account_id}/one-click-generate")
+async def api_one_click_generate(account_id: int) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(one_click_generate_for_account, account_id, True)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+if __name__ == "__main__":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+    host, port = get_host_port()
+    print(f"\n[WeChat Matrix Console] 启动中 -> http://{host}:{port}")
+    print("[Safety] 仅调用微信草稿箱接口 (cgi-bin/draft/add)，严禁自动群发。\n", flush=True)
+    uvicorn.run(app, host=host, port=port, reload=False)

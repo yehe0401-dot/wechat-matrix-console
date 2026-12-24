@@ -1,0 +1,343 @@
+{
+  "kpis": {
+    "tracked_accounts": 5,
+    "sample_articles": 6,
+    "hit_100k_count": 4,
+    "hit_rate": 66.7,
+    "avg_reads": 96083,
+    "avg_like_rate": 4.21
+  },
+  "accounts": [
+    {
+      "id": 2,
+      "name": "晚点LatePost",
+      "niche": "职场商业 / 科技一线",
+      "wechat_alias": "latepost",
+      "target_audience": "互联网大厂员工、创业者与商业关注者",
+      "avg_reads": 92000,
+      "hit_rate": 55.0,
+      "note": "首段必抛独家核心数字与人事/业务反差，零废话密度极高",
+      "is_demo": 1,
+      "created_at": "2026-12-24 19:10:26",
+      "article_count": 1
+    },
+    {
+      "id": 1,
+      "name": "冰点周刊",
+      "niche": "社会民生 / 深度纪实",
+      "wechat_alias": "bingdianweekly",
+      "target_audience": "关注时代切片与普通人命运的深度读者",
+      "avg_reads": 86000,
+      "hit_rate": 42.0,
+      "note": "极擅长用一个小人物的具体账单或一天作息切入宏大议题",
+      "is_demo": 1,
+      "created_at": "2026-12-24 19:10:26",
+      "article_count": 1
+    },
+    {
+      "id": 5,
+      "name": "三联生活实验室",
+      "niche": "消费生活 / 城市趋势",
+      "wechat_alias": "LIFELAB2020",
+      "target_audience": "一二线年轻白领",
+      "avg_reads": 79000,
+      "hit_rate": 45.0,
+      "note": "造词与现象归纳能力极强（如县城贵妇、反向消费、脆皮打工人）",
+      "is_demo": 1,
+      "created_at": "2026-12-24 19:10:26",
+      "article_count": 2
+    },
+    {
+      "id": 3,
+      "name": "真实故事计划",
+      "niche": "婚恋关系 / 城市青年",
+      "wechat_alias": "zhenshigushi1",
+      "target_audience": "22-38岁一二线都市男女",
+      "avg_reads": 74000,
+      "hit_rate": 36.0,
+      "note": "第一人称细节叙事极抓人，前150字必出生活冲突悬念",
+      "is_demo": 1,
+      "created_at": "2026-12-24 19:10:26",
+      "article_count": 1
+    },
+    {
+      "id": 4,
+      "name": "果壳",
+      "niche": "家庭教育 / 科学生活",
+      "wechat_alias": "Guokr42",
+      "target_audience": "理性中产父母与青年群体",
+      "avg_reads": 68000,
+      "hit_rate": 31.0,
+      "note": "反常识设问标题 + 破除焦虑误区，转发家族群比例极高",
+      "is_demo": 1,
+      "created_at": "2026-12-24 19:10:26",
+      "article_count": 1
+    }
+  ],
+  "articles": [
+    {
+      "id": 6,
+      "bm_account_name": "三联生活实验室",
+      "title": "县城相亲市场的新硬通货：不看大厂Title，只看下班能不能六点到家",
+      "url": "https://mp.weixin.qq.com/",
+      "cover_image": "",
+      "pub_date": "2026-12-13",
+      "reads": 100000,
+      "likes": 2690,
+      "wows": 1580,
+      "is_100k": true,
+      "word_count": 2240,
+      "themes": [
+        "结婚",
+        "相亲",
+        "县城民生"
+      ],
+      "title_formula": "【场景新硬通货】+【否定旧光环】+【肯定具体生活细节】",
+      "opening_hook": "对比年薪40万常年出差的互联网产品经理与月薪6500六点准时买菜回家的小城事业编在相亲桌上的冷暖反差。",
+      "structure_skeleton": [
+        "1. 相亲桌反差现场：大厂高薪光环在小城婚恋市场失灵",
+        "2. 情绪与时间账：为什么‘能搭把手过日子’权重压倒了账面高薪",
+        "3. 两种人生底色：留在一线还是回县城的真实代价对比"
+      ],
+      "winning_reason": "双城生活与婚恋价值碰撞，评论区两派争论极其激烈。",
+      "raw_opening": "",
+      "is_demo": 1,
+      "created_at": "2026-12-24 19:10:26",
+      "like_rate": 4.27
+    },
+    {
+      "id": 3,
+      "bm_account_name": "晚点LatePost",
+      "title": "大厂春招的隐秘转向：初级岗砍掉四成，一个人加一套AI流顶一个组",
+      "url": "https://mp.weixin.qq.com/",
+      "cover_image": "",
+      "pub_date": "2026-12-19",
+      "reads": 100000,
+      "likes": 2150,
+      "wows": 1890,
+      "is_100k": true,
+      "word_count": 3100,
+      "themes": [
+        "职场",
+        "AI",
+        "裁员"
+      ],
+      "title_formula": "【行业隐秘转向】+【残酷缩招比例】+【新型用人公式】",
+      "opening_hook": "首段不谈技术概念，直接给出三家大厂业务线HC对比表与一位总监的原话：‘不再招只会出60分初稿的人’。",
+      "structure_skeleton": [
+        "1. 硬核数据破题：一线业务部门HC结构与薪酬向复合岗集中的实况",
+        "2. 内部案例对比：同一个营销需求在去年与今年的工时人员对比",
+        "3. 个体出路判断：哪些能力正在溢价、哪些苦劳彻底归零"
+      ],
+      "winning_reason": "独家一手体感强，直击职场人饭碗焦虑，朋友圈行业转发率极高。",
+      "raw_opening": "",
+      "is_demo": 1,
+      "created_at": "2026-12-24 19:10:26",
+      "like_rate": 4.04
+    },
+    {
+      "id": 2,
+      "bm_account_name": "真实故事计划",
+      "title": "31岁只领证不办婚礼：省下28万酒席钱后，我和伴侣提前还清了车贷",
+      "url": "https://mp.weixin.qq.com/",
+      "cover_image": "",
+      "pub_date": "2026-12-21",
+      "reads": 100000,
+      "likes": 3420,
+      "wows": 2190,
+      "is_100k": true,
+      "word_count": 2680,
+      "themes": [
+        "结婚",
+        "极简婚礼",
+        "家庭账单"
+      ],
+      "title_formula": "【具体年龄+反传统动作】+【省下的精确金额】+【爽感结果】",
+      "opening_hook": "开篇直接晒出双方父母原本列出的32桌酒席预算单（28.6万元），紧接着写两人如何用一顿家宴化解博弈。",
+      "structure_skeleton": [
+        "1. 账单冲突：摆出28.6万传统婚庆预算表与小家庭现金流压力",
+        "2. 谈判实录：如何说服双方父母接受‘两桌至亲家宴+旅行领证’",
+        "3. 婚后体感：把面子钱变成家庭安全垫后的松弛婚姻状态"
+      ],
+      "winning_reason": "具体金额数字极具视觉冲击力，完读率与评论区晒同款经历互动爆棚。",
+      "raw_opening": "",
+      "is_demo": 1,
+      "created_at": "2026-12-24 19:10:26",
+      "like_rate": 5.61
+    },
+    {
+      "id": 1,
+      "bm_account_name": "三联生活实验室",
+      "title": "第一批不买大牌包的上海白领，开始流行背帆布袋去社区食堂拼桌",
+      "url": "https://mp.weixin.qq.com/",
+      "cover_image": "",
+      "pub_date": "2026-12-23",
+      "reads": 100000,
+      "likes": 2840,
+      "wows": 1620,
+      "is_100k": true,
+      "word_count": 2150,
+      "themes": [
+        "消费",
+        "平替",
+        "生活方式"
+      ],
+      "title_formula": "【人群标签】+【反差行为A】+【具象新趋势B】",
+      "opening_hook": "第一句直接写陆家嘴白领中午12点脱下西装在12元社区食堂排队的反差画面，3秒建立画面感。",
+      "structure_skeleton": [
+        "1. 现场切片：写字楼白领涌入12元现炒社区食堂的真实午休场景",
+        "2. 算账祛魅：对比过去65元轻食外卖与如今去溢价消费的心理转变",
+        "3. 身份认同：点破年轻人不是变穷了，而是把面子预算收回来取悦自己"
+      ],
+      "winning_reason": "精准捕捉一线白领对高溢价消费的疲惫感，创造‘去精致化羞耻’情绪共鸣，转发率极高。",
+      "raw_opening": "",
+      "is_demo": 1,
+      "created_at": "2026-12-24 19:10:26",
+      "like_rate": 4.46
+    },
+    {
+      "id": 4,
+      "bm_account_name": "冰点周刊",
+      "title": "在云南小城花1500元包月过冬的60后父母：不想回北方，也不想带孙子",
+      "url": "https://mp.weixin.qq.com/",
+      "cover_image": "",
+      "pub_date": "2026-12-17",
+      "reads": 94500,
+      "likes": 1980,
+      "wows": 1340,
+      "is_100k": false,
+      "word_count": 2890,
+      "themes": [
+        "养老",
+        "代际关系",
+        "旅居"
+      ],
+      "title_formula": "【低成本数字反差】+【新银发族群体】+【打破传统的真实态度】",
+      "opening_hook": "从早上八点云南弥勒菜市场五块钱一筐草莓写起，引出三位结伴租房过冬的退休教师。",
+      "structure_skeleton": [
+        "1. 烟火气开篇：南方小城低物价与暖阳下的60后退休日常",
+        "2. 算账与边界：1500元包月成本账，以及与独生子女保持体面距离的共识",
+        "3. 现实隐忧：75岁分水岭后的医疗半径与只租不买铁律"
+      ],
+      "winning_reason": "既满足年轻人对理想退休的向往，又精准切中代际边界痛点。",
+      "raw_opening": "",
+      "is_demo": 1,
+      "created_at": "2026-12-24 19:10:26",
+      "like_rate": 3.51
+    },
+    {
+      "id": 5,
+      "bm_account_name": "果壳",
+      "title": "停掉一年三万的少儿才艺班后，神经科学告诉你孩子的大脑发生了什么",
+      "url": "https://mp.weixin.qq.com/",
+      "cover_image": "",
+      "pub_date": "2026-12-15",
+      "reads": 82000,
+      "likes": 1650,
+      "wows": 1120,
+      "is_100k": false,
+      "word_count": 2300,
+      "themes": [
+        "家庭教育",
+        "育儿",
+        "脑科学"
+      ],
+      "title_formula": "【热门减负动作】+【科学权威背书】+【好奇心悬念】",
+      "opening_hook": "先用上海家长退课省3万的热帖切入，随即抛出儿童自由玩耍时间与前额叶执行功能的实验数据。",
+      "structure_skeleton": [
+        "1. 热点引入：中产家庭密集停掉高溢价非刚需兴趣班现象",
+        "2. 科学拆解：日程排满为什么反而摧毁孩子的内驱力与专注度",
+        "3. 替代清单：三项几乎不花钱却真正重塑大脑的户外与生活实践"
+      ],
+      "winning_reason": "为想给孩子减负却心怀内疚的父母提供了硬核科学定心丸，收藏率极高。",
+      "raw_opening": "",
+      "is_demo": 1,
+      "created_at": "2026-12-24 19:10:26",
+      "like_rate": 3.38
+    }
+  ],
+  "theme_gaps": [
+    {
+      "theme": "结婚",
+      "rival_hits": 2,
+      "rival_avg_reads": 100000,
+      "our_covered": true,
+      "own_completion_rate": 56.3
+    },
+    {
+      "theme": "相亲",
+      "rival_hits": 1,
+      "rival_avg_reads": 100000,
+      "our_covered": false,
+      "own_completion_rate": null
+    },
+    {
+      "theme": "县城民生",
+      "rival_hits": 1,
+      "rival_avg_reads": 100000,
+      "our_covered": false,
+      "own_completion_rate": null
+    },
+    {
+      "theme": "职场",
+      "rival_hits": 1,
+      "rival_avg_reads": 100000,
+      "our_covered": true,
+      "own_completion_rate": 55.2
+    },
+    {
+      "theme": "AI",
+      "rival_hits": 1,
+      "rival_avg_reads": 100000,
+      "our_covered": true,
+      "own_completion_rate": 55.2
+    },
+    {
+      "theme": "裁员",
+      "rival_hits": 1,
+      "rival_avg_reads": 100000,
+      "our_covered": false,
+      "own_completion_rate": null
+    },
+    {
+      "theme": "极简婚礼",
+      "rival_hits": 1,
+      "rival_avg_reads": 100000,
+      "our_covered": false,
+      "own_completion_rate": null
+    },
+    {
+      "theme": "家庭账单",
+      "rival_hits": 1,
+      "rival_avg_reads": 100000,
+      "our_covered": false,
+      "own_completion_rate": null
+    }
+  ],
+  "title_formulas": [
+    {
+      "formula": "【场景新硬通货】+【否定旧光环】+【肯定具体生活细节】",
+      "count": 1
+    },
+    {
+      "formula": "【行业隐秘转向】+【残酷缩招比例】+【新型用人公式】",
+      "count": 1
+    },
+    {
+      "formula": "【具体年龄+反传统动作】+【省下的精确金额】+【爽感结果】",
+      "count": 1
+    },
+    {
+      "formula": "【人群标签】+【反差行为A】+【具象新趋势B】",
+      "count": 1
+    },
+    {
+      "formula": "【低成本数字反差】+【新银发族群体】+【打破传统的真实态度】",
+      "count": 1
+    },
+    {
+      "formula": "【热门减负动作】+【科学权威背书】+【好奇心悬念】",
+      "count": 1
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "dry_run": true,
+  "writer_engine": "agy",
+  "agy_installed": true,
+  "agy_path": "GitHub Pages 静态快照",
+  "agy_model": "",
+  "gemini_configured": false,
+  "gemini_model": "gemini-2.5-flash",
+  "wechat_api_base": "https://api.weixin.qq.com",
+  "hot_api_base": "",
+  "scheduler_enabled": true,
+  "fetch_cron_hours": "0,8,12,14,18,20,22",
+  "next_auto_fetch_at": "",
+  "last_fetch_at": "2026-12-24 20:25:39",
+  "has_demo_data": true,
+  "themes": {
+    "ocean_blue": "墨韵深蓝（深度/职场）",
+    "coral_warm": "珊瑚暖橙（情感/母婴）",
+    "ink_minimal": "极简雅黑（知乎/人文）",
+    "forest_jade": "松石森绿（生活/养生）"
+  },
+  "ingredient_baskets": [
+    "社会民生",
+    "职场商业",
+    "科技趋势",
+    "消费生活",
+    "婚恋关系",
+    "家庭教育"
+  ],
+  "snapshot_exported_at": "2026-12-24 21:13:00"
+}

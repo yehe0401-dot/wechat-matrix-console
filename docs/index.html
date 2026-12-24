@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <script>window.STATIC_SNAPSHOT_MODE = true;</script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f5f5f7">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>微信矩阵工作台 · 实时渠道与复盘</title>
+  <link rel="stylesheet" href="./static/styles.css?v=5.1">
+</head>
+<body>
+  <!-- Top Horizontal Navigation Bar -->
+  <header class="topbar" id="topBar">
+    <div class="brand">
+      <button type="button" class="m-back-btn" id="mBackBtn" onclick="onMobileBack()" aria-label="返回全部">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <div class="brand-logo">矩阵</div>
+      <div class="brand-text">
+        <div class="brand-title" id="brandTitle">微信矩阵工作台</div>
+        <div class="brand-sub" id="brandSub">12 渠道实时聚合 · 仅存草稿</div>
+      </div>
+    </div>
+
+    <div class="m-center-title" id="mCenterTitle">信息流</div>
+
+    <nav class="topnav" id="topNav" aria-label="主导航">
+      <button class="topnav-btn active" data-tab="stream" onclick="switchTab('stream')">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.8"/><rect x="14" y="3" width="7" height="5" rx="1.8"/><rect x="14" y="12" width="7" height="9" rx="1.8"/><rect x="3" y="16" width="7" height="5" rx="1.8"/></svg>
+        <span class="nav-label-full">实时信息流</span>
+        <span class="nav-label-short">信息流</span>
+        <span class="topnav-badge" id="badgeTopics">0</span>
+      </button>
+      <button class="topnav-btn" data-tab="drafts" onclick="switchTab('drafts')">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15h6"/><path d="M9 11h2"/></svg>
+        <span class="nav-label-full">草稿与排版</span>
+        <span class="nav-label-short">草稿</span>
+        <span class="topnav-badge" id="badgeDrafts">0</span>
+      </button>
+      <button class="topnav-btn" data-tab="analytics" onclick="switchTab('analytics')">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>
+        <span class="nav-label-full">本号矩阵复盘</span>
+        <span class="nav-label-short">本号</span>
+        <span class="topnav-badge green">完读/留存</span>
+      </button>
+      <button class="topnav-btn" data-tab="benchmark" onclick="switchTab('benchmark')">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+        <span class="nav-label-full">对标账号复盘</span>
+        <span class="nav-label-short">对标</span>
+        <span class="topnav-badge purple">爆款拆解</span>
+      </button>
+      <button class="topnav-btn" data-tab="accounts" onclick="switchTab('accounts')">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span class="nav-label-full">旗下公众号</span>
+        <span class="nav-label-short">账号</span>
+        <span class="topnav-badge" id="badgeAccounts">0</span>
+      </button>
+      <button class="topnav-btn" data-tab="apimonitor" onclick="switchTab('apimonitor')">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        <span class="nav-label-full">API 监控</span>
+        <span class="nav-label-short">监控</span>
+        <span class="topnav-badge green" id="badgeApiMonitor">0</span>
+      </button>
+    </nav>
+
+    <div class="topbar-right">
+      <div class="search-wrap" id="topSearchWrap">
+        <span class="search-icon">⌕</span>
+        <input id="searchInput" class="search-input" type="text" placeholder="搜索标题、摘要或母题…" oninput="onSearchInput(this.value)">
+      </div>
+      <button type="button" class="m-icon-btn" id="mSearchBtn" onclick="toggleMobileSearch()" aria-label="搜索">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7.5"/><path d="M20 20l-3.8-3.8"/></svg>
+      </button>
+      <button type="button" class="m-icon-btn" id="mProfileBtn" onclick="openSettingsModal()" aria-label="系统设置">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      </button>
+      <button class="btn btn-soft desktop-add-btn" onclick="openAddTopicModal()">+ 录入</button>
+    </div>
+  </header>
+
+  <!-- Mobile expandable search bar -->
+  <div class="m-search-drawer" id="mSearchDrawer">
+    <div class="m-search-inner">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7.5"/><path d="M20 20l-3.8-3.8"/></svg>
+      <input id="mSearchInput" type="search" placeholder="搜索标题、摘要或母题…" oninput="onMobileSearchInput(this.value)">
+      <button type="button" onclick="clearMobileSearch()">取消</button>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Left Vertical Channel Sidebar (Visible on 实时信息流) -->
+    <aside class="side-col" id="leftSidebar">
+      <div class="side-top-row">
+        <div class="side-group-title" style="padding:0">信息流渠道</div>
+        <button class="side-collapse-btn" onclick="toggleSidebar()" title="收起侧边栏以获得更大横屏空间">« 收起</button>
+      </div>
+      <div id="channelSideList"></div>
+
+      <div class="side-divider"></div>
+      <div class="side-group-title">母题交叉筛选</div>
+      <div id="basketSideList"></div>
+
+      <div class="side-divider"></div>
+      <div class="dryrun-box" onclick="openSettingsModal()" title="点击配置演练模式 / Gemini API Key / 微信固定IP代理" style="cursor:pointer">
+        <div>
+          <div style="font-weight:600;color:var(--text)" id="dryRunLabel">安全演练模式</div>
+          <div style="font-size:11px;color:var(--text-3)" id="dryRunHint">仅生成本地草稿预览 · 点此设置</div>
+        </div>
+        <div class="status-pill" id="dryRunDot"></div>
+      </div>
+    </aside>
+
+    <!-- Right Widescreen Stage -->
+    <main class="stage">
+      <!-- TAB 1: 实时信息流 (手机双列图贴 & 渠道卡片墙 & 横屏宽卡流) -->
+      <section id="tab-stream">
+        <!-- Mobile WeChat Service-Account-style minimal sub-header -->
+        <div class="m-feed-subnav" id="mFeedSubnav">
+          <div class="m-subnav-left">
+            <span class="m-subnav-label" id="mFeedLabel">实时贴图</span>
+            <button type="button" class="m-mini-action" onclick="syncAllChannels()" id="mBtnSync" title="刷新热榜">刷新</button>
+            <button type="button" class="m-mini-action" onclick="openAddTopicModal()">+录入</button>
+          </div>
+          <div class="m-subnav-tabs" id="mModeTabs">
+            <button type="button" class="m-tab-link active" data-mode="feed" onclick="setViewMode('feed')">推荐</button>
+            <button type="button" class="m-tab-link" data-mode="board" onclick="setViewMode('board')">榜单</button>
+            <button type="button" class="m-tab-link" data-mode="wide" onclick="setViewMode('wide')">宽卡</button>
+          </div>
+        </div>
+        <div class="m-filter-bars" id="mFilterBars">
+          <div class="m-chip-scroll" id="mobileChannelBar"></div>
+          <div class="m-chip-scroll m-chip-scroll-sm" id="mobileBasketBar"></div>
+        </div>
+
+        <div class="stage-header stream-desktop-header">
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+            <button class="btn btn-sm btn-soft side-expand-btn" id="sideExpandBtn" onclick="toggleSidebar()" title="展开渠道侧边栏">» 展开渠道</button>
+            <div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <h1 class="stage-title" id="streamHeading">全渠道实时看板</h1>
+                <button class="btn btn-sm btn-primary" id="btnSync" onclick="syncAllChannels()">刷新全网实时热榜</button>
+                <button class="auto-refresh-pill" id="autoRefreshPill" onclick="openSettingsModal()" title="点击开启或修改自动更新计划">
+                  <span class="auto-dot" id="autoRefreshDot"></span>
+                  <span id="autoRefreshText">自动更新：读取中…</span>
+                </button>
+              </div>
+              <div class="stage-sub" id="streamSub">左侧竖列切换渠道，右侧按对应信息流展示渠道卡片或横屏图文宽卡</div>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="segmented" id="viewModeToggle">
+              <button class="seg-btn" data-mode="feed" onclick="setViewMode('feed')">双列图贴</button>
+              <button class="seg-btn active" data-mode="board" onclick="setViewMode('board')">渠道卡片墙</button>
+              <button class="seg-btn" data-mode="wide" onclick="setViewMode('wide')">横屏图文宽卡</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="streamSummaryStrip" class="summary-strip"></div>
+        <div id="streamContainer"></div>
+      </section>
+
+      <!-- TAB 2: 草稿与排版（含历史内容按日期回看） -->
+      <section id="tab-drafts" class="hidden">
+        <div class="stage-header">
+          <div>
+            <h1 class="stage-title">草稿与历史内容</h1>
+            <div class="stage-sub">预生成但当天没用上的文章会自动沉淀到「历史内容」，随时按日期回看、重新生成、推送或删除（绝不自动群发）</div>
+          </div>
+          <div class="form-row">
+            <div class="segmented" id="draftScopeToggle">
+              <button class="seg-btn active" data-scope="all" onclick="setDraftScope('all')">全部时间 <span id="draftCntAll">0</span></button>
+              <button class="seg-btn" data-scope="today" onclick="setDraftScope('today')">今日草稿 <span id="draftCntToday">0</span></button>
+              <button class="seg-btn" data-scope="history" onclick="setDraftScope('history')">历史内容 <span id="draftCntHistory">0</span></button>
+            </div>
+            <button class="btn btn-soft" onclick="loadDrafts()">刷新列表</button>
+          </div>
+        </div>
+        <div class="panel" style="padding:12px 15px">
+          <div class="form-row" style="justify-content:space-between;gap:10px">
+            <div class="form-row" style="gap:8px">
+              <label style="font-size:12px;color:var(--text-3);display:inline-flex;align-items:center;gap:6px">
+                按日期回看
+                <input id="draftDatePicker" type="date" class="input" style="width:148px;height:30px;padding:4px 8px;font-size:12px" onchange="onDraftDateChange(this.value)">
+              </label>
+              <button class="btn btn-xs btn-soft" id="draftClearDateBtn" onclick="onDraftDateChange('')" style="display:none">清除日期</button>
+              <select id="draftAccountFilter" class="select" style="width:145px;height:30px;padding:4px 8px;font-size:12px" onchange="loadDrafts()">
+                <option value="">全部公众号</option>
+              </select>
+              <select id="draftStatusFilter" class="select" style="width:118px;height:30px;padding:4px 8px;font-size:12px" onchange="loadDrafts()">
+                <option value="all">全部状态</option>
+                <option value="pending">待推送 / 未用</option>
+                <option value="pushed">已预览 / 草稿箱</option>
+                <option value="failed">失败</option>
+              </select>
+            </div>
+          </div>
+          <div id="draftDateChips" class="date-chips"></div>
+        </div>
+        <div id="draftsContainer"></div>
+      </section>
+
+      <!-- TAB 3: 本号矩阵复盘 -->
+      <section id="tab-analytics" class="hidden">
+        <div class="stage-header">
+          <div>
+            <h1 class="stage-title">本号矩阵复盘</h1>
+            <div class="stage-sub">追踪打开率、完读率、前屏跳出率与停留时长，判断读者是否真正看完</div>
+          </div>
+          <div class="form-row">
+            <select id="analyticsAccount" class="select" style="width:150px" onchange="loadAnalytics()">
+              <option value="">全部旗下公众号</option>
+            </select>
+            <select id="analyticsDays" class="select" style="width:110px" onchange="loadAnalytics()">
+              <option value="7">近 7 天</option>
+              <option value="30" selected>近 30 天</option>
+              <option value="90">近 90 天</option>
+            </select>
+            <a class="btn btn-soft" href="./data/analytics/sample-csv" target="_blank">示例 CSV</a>
+            <button class="btn btn-soft" onclick="openAnalyticsImportModal()">导入表格</button>
+            <button class="btn btn-soft" onclick="runDiagnosticReport()">AI 诊断报告</button>
+            <button class="btn btn-soft" onclick="switchTab('apimonitor')">API 监控</button>
+            <button class="btn btn-primary" onclick="syncAnalytics()">同步官方数据</button>
+          </div>
+        </div>
+        <div id="analyticsContainer"></div>
+      </section>
+
+      <!-- TAB 4: 对标账号复盘 (复盘别人账号数据) -->
+      <section id="tab-benchmark" class="hidden">
+        <div class="stage-header">
+          <div>
+            <h1 class="stage-title">对标账号复盘</h1>
+            <div class="stage-sub">拆解别人账号爆文标题公式、开头钩子与母题缺口，支持贴公众号链接或导入 CSV/Excel</div>
+          </div>
+          <div class="form-row">
+            <a class="btn btn-soft" href="./data/benchmark/sample-csv" target="_blank">下载示例 CSV</a>
+            <button class="btn btn-soft" onclick="openBenchmarkImportModal()">导入对标数据</button>
+          </div>
+        </div>
+        <div id="benchmarkContainer"></div>
+      </section>
+
+      <!-- TAB 5: 旗下公众号 -->
+      <section id="tab-accounts" class="hidden">
+        <div class="stage-header">
+          <div>
+            <h1 class="stage-title">旗下公众号矩阵</h1>
+            <div class="stage-sub">管理各账号人设定位、默认排版主题、单号故障隔离与草稿箱凭证</div>
+          </div>
+          <button class="btn btn-primary" onclick="openAccountModal()">+ 新增公众号</button>
+        </div>
+        <div id="accountsContainer"></div>
+      </section>
+
+      <!-- TAB 6: 认证 API 调用监控 -->
+      <section id="tab-apimonitor" class="hidden">
+        <div class="stage-header">
+          <div>
+            <h1 class="stage-title">认证 API 调用监控</h1>
+            <div class="stage-sub">实时查看每个已认证号的凭证状态、stable_token 连通性、每日配额剩余与最近调用/报错日志</div>
+          </div>
+          <div class="form-row">
+            <select id="apiMonAccountFilter" class="select" style="width:155px" onchange="loadApiMonitor()">
+              <option value="">全部公众号日志</option>
+            </select>
+            <button class="btn btn-soft" onclick="openSettingsModal()">代理与模式设置</button>
+            <button class="btn btn-soft" onclick="loadApiMonitor()">刷新监控</button>
+            <button class="btn btn-primary" onclick="syncAllFromMonitor()">同步全部认证号</button>
+          </div>
+        </div>
+        <div id="apiMonitorContainer"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Multi-select combine floating tray -->
+  <div id="combineTray" class="combine-tray hidden">
+    <span id="combineTrayText">已选 0 条素材</span>
+    <button class="btn btn-sm btn-soft" onclick="clearSelectedTopics()">清空</button>
+    <button class="btn btn-sm btn-primary" onclick="openDispatchModal(Array.from(STATE.selectedIds))">合并派号创作</button>
+  </div>
+
+  <!-- Topic Detail Drawer -->
+  <div id="drawerMask" class="drawer-mask" onclick="if(event.target===this) closeDrawer()">
+    <div class="drawer">
+      <div class="drawer-head">
+        <div style="font-weight:700;font-size:15px" id="drawerTitle">素材详情</div>
+        <button class="btn btn-xs btn-soft" onclick="closeDrawer()">关闭</button>
+      </div>
+      <div class="drawer-body" id="drawerBody"></div>
+      <div class="drawer-foot" id="drawerFoot"></div>
+    </div>
+  </div>
+
+  <!-- Generic Modal -->
+  <div id="modalMask" class="modal-mask" onclick="if(event.target===this) closeModal()">
+    <div class="modal">
+      <div class="modal-head">
+        <div style="font-weight:700;font-size:15px" id="modalTitle">操作</div>
+        <button class="btn btn-xs btn-soft" onclick="closeModal()">关闭</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-foot" id="modalFoot"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="./static/views_review.js?v=5.1"></script>
+  <script src="./static/app.js?v=5.1"></script>
+</body>
+</html>
