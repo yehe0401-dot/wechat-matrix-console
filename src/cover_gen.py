@@ -1,60 +1,182 @@
+"""Zero-cost local WeChat 900x383 (2.35:1) cover generator with strict 383x383 centered safe zone.
+Prefers SIL Open Font License Noto Sans SC (100% free commercial font) installed on the host."""
 from __future__ import annotations
 
+import textwrap
 from pathlib import Path
+
 from PIL import Image, ImageDraw, ImageFont
 
 from src.config import DEFAULT_COVER_PATH
+from src.formatter import THEMES
+
+# Prefer SIL Open Font License free commercial fonts first (zero font copyright risk)
+FONT_BOLD_CANDIDATES = (
+    "C:/Windows/Fonts/Noto Sans SC Bold (TrueType).otf",
+    "C:/Windows/Fonts/NotoSansSC-VF.ttf",
+    "C:/Windows/Fonts/Noto Sans SC Medium (TrueType).otf",
+    "C:/Windows/Fonts/msyhbd.ttc",
+    "C:/Windows/Fonts/simhei.ttf",
+)
+FONT_REG_CANDIDATES = (
+    "C:/Windows/Fonts/Noto Sans SC Medium (TrueType).otf",
+    "C:/Windows/Fonts/Noto Sans SC (TrueType).otf",
+    "C:/Windows/Fonts/NotoSansSC-VF.ttf",
+    "C:/Windows/Fonts/msyh.ttc",
+    "C:/Windows/Fonts/simhei.ttf",
+)
 
 
-def ensure_default_cover(target_path: Path = DEFAULT_COVER_PATH, force: bool = False) -> Path:
-    """Generate a clean editorial 900x383 (2.35:1) WeChat default cover image."""
-    if target_path.exists() and not force:
-        return target_path
+def _hex_to_rgb(hex_color: str, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
+    s = (hex_color or "").strip().lstrip("#")
+    if len(s) != 6:
+        return fallback
+    try:
+        return (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
+    except ValueError:
+        return fallback
 
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    width, height = 900, 383
-    img = Image.new("RGB", (width, height), (15, 23, 42))
-    draw = ImageDraw.Draw(img)
 
-    # Smooth horizontal-diagonal gradient background (deep slate -> royal indigo)
-    for x in range(width):
-        ratio = x / width
-        r = int(17 + ratio * 30)
-        g = int(28 + ratio * 52)
-        b = int(58 + ratio * 108)
-        draw.line([(x, 0), (x, height)], fill=(r, g, b))
-
-    # Subtle editorial geometric accents
-    draw.ellipse([640, -90, 980, 250], outline=(96, 165, 250), width=2)
-    draw.ellipse([690, -40, 950, 220], outline=(59, 130, 246), width=1)
-    draw.rounded_rectangle([48, 42, 852, 341], radius=18, outline=(96, 165, 250), width=2)
-    draw.rectangle([84, 96, 92, 286], fill=(56, 189, 248))
-
-    # Load Windows Chinese font if available, else fallback gracefully
-    font_large = None
-    font_sub = None
-    for font_candidate in (
-        "C:/Windows/Fonts/msyhbd.ttc",
-        "C:/Windows/Fonts/msyh.ttc",
-        "C:/Windows/Fonts/simhei.ttf",
-    ):
-        if Path(font_candidate).exists():
+def _load_font(candidates: tuple[str, ...], size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    for cand in candidates:
+        if Path(cand).exists():
             try:
-                font_large = ImageFont.truetype(font_candidate, 44)
-                font_sub = ImageFont.truetype(font_candidate, 22)
-                break
+                return ImageFont.truetype(cand, size)
             except Exception:
                 continue
+    return ImageFont.load_default()
 
-    if font_large and font_sub:
-        draw.text((118, 122), "深度观察 · 原创专栏", fill=(248, 250, 252), font=font_large)
-        draw.text((120, 198), "热点母题研判  |  真实生活账单  |  独立人文视角", fill=(186, 230, 253), font=font_sub)
-        draw.text((120, 250), "WECHAT MATRIX EDITORIAL WORKBENCH", fill=(148, 163, 184), font=font_sub)
-    else:
-        draw.text((118, 155), "WECHAT MATRIX ORIGINAL COLUMN", fill=(248, 250, 252))
+
+def _wrap_cjk(text: str, max_chars_per_line: int, max_lines: int = 3) -> list[str]:
+    clean = " ".join((text or "").strip().split())
+    if not clean:
+        return ["深度观察"]
+    lines: list[str] = []
+    cur = ""
+    width_units = 0.0
+    for ch in clean:
+        w = 1.0 if ord(ch) > 127 else 0.56
+        if width_units + w > max_chars_per_line and cur:
+            lines.append(cur)
+            cur = ch
+            width_units = w
+            if len(lines) >= max_lines - 1:
+                break
+        else:
+            cur += ch
+            width_units += w
+    # Append remaining chars on last line with ellipsis if needed
+    consumed = sum(len(x) for x in lines) + len(cur)
+    rest = clean[consumed:]
+    if rest:
+        rem = cur + rest
+        trimmed = ""
+        wu = 0.0
+        for ch in rem:
+            w = 1.0 if ord(ch) > 127 else 0.56
+            if wu + w > max_chars_per_line - 1.0:
+                trimmed += "…"
+                break
+            trimmed += ch
+            wu += w
+        lines.append(trimmed)
+    elif cur:
+        lines.append(cur)
+    return lines[:max_lines]
+
+
+def generate_article_cover(
+    title: str,
+    account_name: str,
+    target_path: Path,
+    theme_key: str = "ocean_blue",
+    subtitle: str = "原创专栏 · 深度观察",
+) -> Path:
+    """Render a crisp 900x383 (2.35:1) cover with ALL focal typography inside the centered 383x383 safe square."""
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    theme = THEMES.get(theme_key, THEMES["ocean_blue"])
+    c1 = _hex_to_rgb(theme.get("cover_bg1", "#1F3347"), (31, 51, 71))
+    c2 = _hex_to_rgb(theme.get("cover_bg2", "#35536E"), (53, 83, 110))
+    accent = _hex_to_rgb(theme.get("cover_accent", "#93C5DF"), (147, 197, 223))
+
+    W, H = 900, 383
+    img = Image.new("RGB", (W, H), c1)
+    draw = ImageDraw.Draw(img)
+
+    # Diagonal editorial gradient
+    for y in range(H):
+        ry = y / H
+        r = int(c1[0] + (c2[0] - c1[0]) * ry)
+        g = int(c1[1] + (c2[1] - c1[1]) * ry)
+        b = int(c1[2] + (c2[2] - c1[2]) * ry)
+        draw.line([(0, y), (W, y)], fill=(r, g, b))
+
+    # Subtle decorative geometry on outer wings (0..258 & 642..900) so 2.35:1 looks lush while 1:1 stays pure
+    ring_col = (
+        min(255, int(c2[0] + (accent[0] - c2[0]) * 0.35)),
+        min(255, int(c2[1] + (accent[1] - c2[1]) * 0.35)),
+        min(255, int(c2[2] + (accent[2] - c2[2]) * 0.35)),
+    )
+    draw.ellipse([-90, -70, 210, 230], outline=ring_col, width=2)
+    draw.ellipse([-45, -25, 165, 185], outline=ring_col, width=1)
+    draw.ellipse([700, 140, 1020, 460], outline=ring_col, width=2)
+    draw.ellipse([745, 185, 975, 415], outline=ring_col, width=1)
+    draw.rounded_rectangle([24, 22, W - 24, H - 22], radius=16, outline=ring_col, width=1)
+
+    # Centered 383x383 safe zone card backdrop (x: 258..642)
+    safe_x1, safe_x2 = 266, 634
+    safe_fill = (
+        max(0, int(c1[0] * 0.86)),
+        max(0, int(c1[1] * 0.86)),
+        max(0, int(c1[2] * 0.86)),
+    )
+    draw.rounded_rectangle([safe_x1, 30, safe_x2, H - 30], radius=18, fill=safe_fill, outline=accent, width=2)
+
+    # Top accent bar inside safe square
+    draw.rounded_rectangle([W // 2 - 28, 52, W // 2 + 28, 57], radius=3, fill=accent)
+
+    font_tag = _load_font(FONT_REG_CANDIDATES, 17)
+    font_title = _load_font(FONT_BOLD_CANDIDATES, 32)
+    font_sub = _load_font(FONT_REG_CANDIDATES, 15)
+
+    # Account pill centered at top of safe square
+    acc_txt = (account_name or "原创专栏")[:10]
+    acc_box = draw.textbbox((0, 0), acc_txt, font=font_tag)
+    acc_w = acc_box[2] - acc_box[0]
+    draw.text(((W - acc_w) / 2, 72), acc_txt, fill=accent, font=font_tag)
+
+    # Wrapped focal title strictly inside 340px centered width (max 9 CJK chars/line, 3 lines)
+    lines = _wrap_cjk(title, max_chars_per_line=9, max_lines=3)
+    line_h = 46
+    total_h = len(lines) * line_h
+    start_y = 116 + max(0, (158 - total_h) // 2)
+    for idx, line in enumerate(lines):
+        bb = draw.textbbox((0, 0), line, font=font_title)
+        lw = bb[2] - bb[0]
+        draw.text(((W - lw) / 2, start_y + idx * line_h), line, fill=(248, 250, 252), font=font_title)
+
+    # Bottom hairline + subtle subtitle inside safe square
+    draw.line([(W // 2 - 70, 306), (W // 2 + 70, 306)], fill=ring_col, width=1)
+    sub_txt = (subtitle or "原创专栏 · 深度观察")[:16]
+    sub_box = draw.textbbox((0, 0), sub_txt, font=font_sub)
+    sub_w = sub_box[2] - sub_box[0]
+    draw.text(((W - sub_w) / 2, 318), sub_txt, fill=accent, font=font_sub)
 
     img.save(target_path, format="JPEG", quality=92)
     return target_path
+
+
+def ensure_default_cover(target_path: Path = DEFAULT_COVER_PATH, force: bool = False) -> Path:
+    """Generate default 900x383 cover image if missing."""
+    if target_path.exists() and not force:
+        return target_path
+    return generate_article_cover(
+        title="热点母题研判与真实生活账单",
+        account_name="微信矩阵工作台",
+        target_path=target_path,
+        theme_key="ocean_blue",
+        subtitle="独立人文视角 · 深度观察",
+    )
 
 
 if __name__ == "__main__":

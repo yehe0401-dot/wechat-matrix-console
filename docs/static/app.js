@@ -191,7 +191,44 @@ const STATE = {
   search: '',
   selectedIds: new Set(),
   expandedIds: new Set(),
+  benchmarkArticles: [],
 };
+
+const DEFAULT_THEMES = {
+  ocean_blue: '板岩深蓝（深度 / 职场）',
+  coral_warm: '尘粉暖刊（情感 / 育儿）',
+  ink_minimal: '极简雅墨（知乎 / 评论）',
+  forest_jade: '板岩松青（生活 / 民生）',
+  parchment_warm: '羊皮暖琥珀（书评 / 叙事）',
+  sage_calm: '鼠尾草轻刊（效率 / 生活）',
+  lavender_soft: '薰衣草随笔（人文 / 心理）',
+  slate_tech: '科技灰蓝（AI / 数码）',
+  crimson_press: '财经晚报（商业 / 宏观）',
+  warm_neutral: '暖灰手账（消费 / 种草）',
+};
+
+function getThemeMap() {
+  return (STATE.status && STATE.status.themes && Object.keys(STATE.status.themes).length)
+    ? STATE.status.themes
+    : DEFAULT_THEMES;
+}
+
+function getThemeOptionsHtml(selectedKey) {
+  const map = getThemeMap();
+  const cur = selectedKey || 'ocean_blue';
+  return Object.entries(map).map(([k, label]) => `<option value="${esc(k)}" ${cur===k?'selected':''}>${esc(label)}</option>`).join('');
+}
+
+async function ensureBenchmarkArticlesLoaded() {
+  if (STATE.benchmarkArticles && STATE.benchmarkArticles.length) return STATE.benchmarkArticles;
+  try {
+    const data = await api('/api/benchmark/dashboard');
+    STATE.benchmarkArticles = data.articles || [];
+  } catch (_) {
+    STATE.benchmarkArticles = [];
+  }
+  return STATE.benchmarkArticles;
+}
 
 const TAB_TITLES = {
   stream: '信息流',
@@ -1066,10 +1103,12 @@ function openModal(title, body, foot) {
 }
 function closeModal() { document.getElementById('modalMask').classList.remove('open'); }
 
-function openDispatchModal(topicIds) {
+async function openDispatchModal(topicIds) {
   if (!topicIds || !topicIds.length) return showToast('请先选择素材');
   const first = STATE.allTopics.find(x => x.id === topicIds[0]);
   const angles = first ? safeJson(first.cooking_angles, []) : [];
+  const benchList = await ensureBenchmarkArticlesLoaded();
+  const themeMap = getThemeMap();
   openModal(`派号创作（已选 ${topicIds.length} 条素材）`, `
     <div style="display:flex;flex-direction:column;gap:12px">
       <div>
@@ -1078,7 +1117,7 @@ function openDispatchModal(topicIds) {
           ${STATE.accounts.map((a, i) => `
             <label style="display:flex;align-items:center;gap:8px;padding:9px 11px;border:1px solid var(--line);border-radius:10px;cursor:pointer;font-size:13px">
               <input type="checkbox" name="dispatchAcct" value="${a.id}" ${i===0?'checked':''}>
-              <span><b>${esc(a.name)}</b> <span style="color:var(--text-3);font-size:11.5px">${esc(a.theme_color || 'ocean_blue')}</span></span>
+              <span><b>${esc(a.name)}</b> <span style="color:var(--text-3);font-size:11px">${esc((themeMap[a.theme_color] || a.theme_color || '').split('（')[0])}</span></span>
             </label>
           `).join('')}
         </div>
@@ -1090,10 +1129,24 @@ function openDispatchModal(topicIds) {
         </select>
         <textarea id="dispatchPrompt" class="textarea" rows="2" style="margin-top:7px" placeholder="也可输入你想强调的观点、开头钩子或避坑提示…"></textarea>
       </label>
+      <label style="font-size:12.5px;font-weight:700">借对标爆文骨架仿写（可选 · 只借钩子与推进结构，用新热点 100% 重写）
+        <select id="dispatchBenchmarkId" class="select" style="margin-top:5px">
+          <option value="">不借对标骨架（按本号人设自由创作）</option>
+          ${benchList.slice(0, 15).map(ar => `<option value="${ar.id}">[${esc(ar.bm_account_name || '对标')}] ${esc((ar.title || '').slice(0, 26))}（${esc(ar.title_formula || '结构模板')}）</option>`).join('')}
+        </select>
+      </label>
+      <div style="display:flex;flex-direction:column;gap:7px;padding:10px 12px;border-radius:10px;background:var(--surface-soft);border:1px solid var(--line);font-size:12.5px">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input id="dispatchDeepFetch" type="checkbox" checked> <b>写前深采原报道正文</b>（0 元补一手事实、数字与原话，减少 AI 编造）
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input id="dispatchDeepPolish" type="checkbox"> <b>开启二轮 Humanizer-zh 精细去 AI 味</b>（旗舰爆文推荐；多消耗 1 次额度）
+        </label>
+      </div>
     </div>
   `, `
     <button class="btn btn-soft" onclick="closeModal()">取消</button>
-    <button class="btn btn-primary" onclick='submitDispatch(${JSON.stringify(topicIds)})'>生成草稿（不群发）</button>
+    <button class="btn btn-primary" onclick='submitDispatch(${JSON.stringify(topicIds)})'>生成草稿 + 5 标题（不群发）</button>
   `);
 }
 
@@ -1101,9 +1154,12 @@ async function submitDispatch(topicIds) {
   const checked = Array.from(document.querySelectorAll('input[name="dispatchAcct"]:checked')).map(el => Number(el.value));
   if (!checked.length) return showToast('请至少选择一个公众号');
   const angleNote = (document.getElementById('dispatchPrompt')?.value || '').trim();
+  const benchVal = document.getElementById('dispatchBenchmarkId')?.value || '';
+  const useDeepFetch = !!document.getElementById('dispatchDeepFetch')?.checked;
+  const deepPolish = !!document.getElementById('dispatchDeepPolish')?.checked;
   closeModal();
   const eng = STATE.status?.writer_engine || 'agy';
-  showToast(eng === 'agy' ? '正在调用 Antigravity CLI (agy) 撰写稿件，约需 20～60 秒…' : '正在为所选公众号生成排版草稿…');
+  showToast(eng === 'agy' ? '正在深采原文并调用 agy 撰写稿件（含 5 备选标题与封面），约需 30～90 秒…' : '正在为所选公众号生成杂志排版草稿…');
   try {
     const res = await api('/api/drafts/cook', {
       method: 'POST',
@@ -1115,6 +1171,9 @@ async function submitDispatch(topicIds) {
         cooking_angle: angleNote,
         chef_note: '',
         push_to_draft_box: true,
+        use_deep_fetch: useDeepFetch,
+        deep_polish: deepPolish,
+        benchmark_article_id: benchVal ? Number(benchVal) : null,
       }),
     });
     await loadDrafts();
@@ -1197,6 +1256,7 @@ function renderDrafts() {
     return;
   }
   const todayStr = STATE.draftMeta.today || '';
+  const themeMap = getThemeMap();
   box.innerHTML = `<div class="grid-2">${STATE.drafts.map(d => {
     const dDate = (d.created_at || '').slice(0, 10);
     const isHistory = todayStr && dDate && dDate < todayStr;
@@ -1204,8 +1264,18 @@ function renderDrafts() {
       ? (d.is_dry_run ? '已演练预览' : '已入草稿箱')
       : (d.status === 'failed' ? '失败' : '待推送');
     const statusCls = d.status === 'pushed' ? 'tag-green' : (d.status === 'failed' ? 'tag-red' : 'tag-orange');
+    const cands = Array.isArray(d.title_candidates) ? d.title_candidates : [];
+    const qr = (d.quality_report && typeof d.quality_report === 'object') ? d.quality_report : {};
+    const coverSrc = d.cover_file || '';
+    const qTags = [];
+    if (qr.human_score) qTags.push(`<span class="tag tag-green">人声度 ${qr.human_score}</span>`);
+    if (qr.cjk_chars) qTags.push(`<span class="tag">${qr.cjk_chars} 字</span>`);
+    if (qr.punctuation_fixes) qTags.push(`<span class="tag tag-blue">标点纠错 ${qr.punctuation_fixes}</span>`);
+    if (qr.deep_source_chars) qTags.push(`<span class="tag tag-purple">深采原文 ${qr.deep_source_chars}字</span>`);
+    if (qr.deep_polished) qTags.push(`<span class="tag tag-green">二轮去AI味</span>`);
     return `
     <div class="panel" style="margin-bottom:0;display:flex;flex-direction:column;gap:8px">
+      ${coverSrc ? `<div class="draft-cover-wrap" onclick="window.open('${escAttr(d.preview_file || coverSrc)}','_blank')" title="点击打开完整排版预览（含 900×383 安全区检测）"><img src="${esc(coverSrc)}" loading="lazy" alt="900×383 封面" onerror="this.parentElement.remove()"></div>` : ''}
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
         <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
           <span class="tag tag-blue">${esc(d.account_name || '公众号')}</span>
@@ -1217,7 +1287,24 @@ function renderDrafts() {
       </div>
       <div style="font-size:15px;font-weight:700;line-height:1.42;color:var(--text)">${esc(d.title)}</div>
       ${d.digest ? `<div style="font-size:12.5px;color:var(--text-2);line-height:1.5">${esc(d.digest)}</div>` : ''}
-      <div style="font-size:11.5px;color:var(--text-3)">排版：${esc(d.theme_style || 'ocean_blue')} · 生成于 ${esc(d.created_at || '')}${d.updated_at && d.updated_at !== d.created_at ? ` · 更新于 ${esc(d.updated_at.slice(5, 16))}` : ''}</div>
+      ${qTags.length ? `<div style="display:flex;gap:5px;flex-wrap:wrap">${qTags.join('')}</div>` : ''}
+      ${cands.length > 1 ? `
+        <div class="title-cands-box">
+          <div style="font-size:11px;font-weight:700;color:var(--text-3)">备选标题（点击一键切换主标题并重绘封面）：</div>
+          ${cands.slice(0, 5).map(c => {
+            const active = c.title === d.title;
+            return `<button type="button" class="title-cand-btn ${active ? 'active' : ''}" onclick="applyDraftTitle(${d.id}, '${escAttr(c.title)}')">
+              <span class="title-cand-tag">${esc(c.formula || '备选')}</span>
+              <span>${esc(c.title)}</span>
+            </button>`;
+          }).join('')}
+        </div>` : ''}
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--text-3)">
+        <span>生成于 ${esc(d.created_at || '')}${d.updated_at && d.updated_at !== d.created_at ? ` · 更新 ${esc(d.updated_at.slice(5, 16))}` : ''}</span>
+        <select class="draft-theme-select" title="一键切换杂志排版主题并重绘封面" onchange="quickSwitchDraftTheme(${d.id}, this.value)">
+          ${getThemeOptionsHtml(d.theme_style || 'ocean_blue')}
+        </select>
+      </div>
       ${d.recipe_note ? `<div style="font-size:11.5px;color:var(--text-3);background:var(--surface-soft);padding:6px 9px;border-radius:8px;border:1px solid var(--line)">${esc(d.recipe_note)}</div>` : ''}
       ${d.error_msg ? `<div style="font-size:12px;color:var(--red)">${esc(d.error_msg)}</div>` : ''}
       <div class="form-row draft-actions" style="margin-top:auto;padding-top:4px;gap:6px">
@@ -1229,6 +1316,50 @@ function renderDrafts() {
       </div>
     </div>`;
   }).join('')}</div>`;
+}
+
+async function applyDraftTitle(draftId, newTitle) {
+  const d = STATE.drafts.find(x => x.id === draftId);
+  if (!d || d.title === newTitle) return;
+  try {
+    showToast('正在切换主标题并重绘 900×383 封面…');
+    await api(`/api/drafts/${draftId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: newTitle,
+        digest: d.digest || '',
+        markdown: d.markdown || '',
+        theme_style: d.theme_style || 'ocean_blue',
+      }),
+    });
+    await loadDrafts();
+    showToast('已切换标题并刷新预览与封面');
+  } catch (e) {
+    showToast('切换失败：' + e.message);
+  }
+}
+
+async function quickSwitchDraftTheme(draftId, newTheme) {
+  const d = STATE.drafts.find(x => x.id === draftId);
+  if (!d) return;
+  try {
+    showToast('正在切换杂志主题并重绘封面…');
+    await api(`/api/drafts/${draftId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: d.title || '',
+        digest: d.digest || '',
+        markdown: d.markdown || '',
+        theme_style: newTheme,
+      }),
+    });
+    await loadDrafts();
+    showToast('已更新杂志排版与 900×383 封面');
+  } catch (e) {
+    showToast('切换主题失败：' + e.message);
+  }
 }
 
 function openEditDraftModal(id) {
@@ -1243,9 +1374,9 @@ function openEditDraftModal(id) {
         <label style="font-size:12.5px;font-weight:600">摘要 / 导语
           <input id="editDraftDigest" class="input" style="margin-top:4px" value="${esc(d.digest || '')}">
         </label>
-        <label style="font-size:12.5px;font-weight:600">排版主题
+        <label style="font-size:12.5px;font-weight:600">杂志排版主题（浅/深双模式安全色）
           <select id="editDraftTheme" class="select" style="margin-top:4px">
-            ${[['ocean_blue','墨韵深蓝'],['coral_warm','珊瑚暖橙'],['ink_minimal','极简雅黑'],['forest_jade','松石森绿']].map(([k,v]) => `<option value="${k}" ${(d.theme_style||'ocean_blue')===k?'selected':''}>${v}</option>`).join('')}
+            ${getThemeOptionsHtml(d.theme_style || 'ocean_blue')}
           </select>
         </label>
       </div>
@@ -1360,10 +1491,11 @@ function renderAccounts() {
       <div style="font-size:12.5px;color:var(--text-2);margin-top:6px;line-height:1.5">${esc(a.persona || '通用矩阵号')}</div>
       ${a.audience_profile || a.region_focus ? `<div style="font-size:11.5px;color:var(--text-2);background:var(--surface-soft);border:1px solid var(--line);border-radius:8px;padding:6px 9px;margin-top:8px;line-height:1.45">${a.region_focus ? `<b>地域：</b>${esc(a.region_focus)} ` : ''}${a.audience_profile ? `<b>倾向：</b>${esc(a.audience_profile)}` : ''}</div>` : ''}
       <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:10px">
-        <span class="tag tag-blue">${esc(a.theme_color || 'ocean_blue')}</span>
+        <span class="tag tag-blue">${esc((getThemeMap()[a.theme_color] || a.theme_color || 'ocean_blue').split('（')[0])}</span>
         <span class="tag">${esc(a.platform_pool || '知乎')}</span>
         <span class="tag ${a.sub_enabled!==false ? 'tag-purple' : ''}">${a.sub_enabled!==false ? `主+副稿(${esc(a.sub_category || '地域类别')})` : '仅主稿'}</span>
         ${a.prompt_template ? '<span class="tag tag-green">已配提示词</span>' : ''}
+        ${a.style_samples ? '<span class="tag tag-green">已配风格样文</span>' : ''}
       </div>
       <div class="acct-actions-primary">
         <button class="btn btn-sm btn-soft" onclick="viewAccountDrafts(${a.id})">查看草稿箱</button>
@@ -1422,7 +1554,10 @@ function openAccountStrategyModal(accountId) {
         </label>
       </div>
       <label style="font-size:12.5px;font-weight:600">自定义生成提示词（高优先级执行，可留空）
-        <textarea id="stratPrompt" class="textarea" rows="4" style="margin-top:4px" placeholder="例如：语气像闺蜜聊天，多用短句和生活细节数字，不要说教；结尾留一个江浙沪本地读者容易互动的问题…">${esc(a.prompt_template || '')}</textarea>
+        <textarea id="stratPrompt" class="textarea" rows="3" style="margin-top:4px" placeholder="例如：语气像闺蜜聊天，多用短句和生活细节数字，不要说教；结尾留一个江浙沪本地读者容易互动的问题…">${esc(a.prompt_template || '')}</textarea>
+      </label>
+      <label style="font-size:12.5px;font-weight:600">本号风格参考样文（贴 1–3 篇你喜欢的爆文/范文片段，AI 只学句长与口吻，严禁照抄旧事）
+        <textarea id="stratStyleSamples" class="textarea" rows="4" style="margin-top:4px" placeholder="把该号历史高完读文章的开头、过渡段或代表性段落粘在这里（最多约 1800 字）…">${esc(a.style_samples || '')}</textarea>
       </label>
       <div class="panel" style="margin:0;padding:12px 14px;background:var(--surface-soft)">
         <div style="font-size:12.5px;font-weight:700;margin-bottom:8px">一键生成规则（主稿 + 副稿）</div>
@@ -1467,6 +1602,7 @@ async function submitAccountStrategy(accountId) {
     region_focus: (document.getElementById('stratRegion')?.value || '').trim(),
     audience_profile: (document.getElementById('stratAudience')?.value || '').trim(),
     prompt_template: (document.getElementById('stratPrompt')?.value || '').trim(),
+    style_samples: (document.getElementById('stratStyleSamples')?.value || '').trim(),
     main_article_rule: (document.getElementById('stratMainRule')?.value || '').trim() || '正常采集热点新闻深度改写',
     sub_enabled: !!document.getElementById('stratSubEnabled')?.checked,
     sub_category: document.getElementById('stratSubCat')?.value || '地域类别',
@@ -1507,9 +1643,9 @@ function openAccountModal(accountId = null) {
       <label style="font-size:12.5px;font-weight:600">偏好母题（逗号分隔）<input id="acctThemes" class="input" style="margin-top:4px" placeholder="例如：民生, 养老, 影视怀旧" value="${esc(themesStr)}"></label>
       <label style="font-size:12.5px;font-weight:600">定位/人设<textarea id="acctPersona" class="textarea" rows="2" style="margin-top:4px" placeholder="例如：深耕职场效率与商业观察">${esc(a?.persona || '')}</textarea></label>
       <div class="grid-2" style="gap:10px;align-items:end">
-        <label style="font-size:12.5px;font-weight:600">默认排版主题
+        <label style="font-size:12.5px;font-weight:600">默认杂志排版主题（10 套双模式安全色）
           <select id="acctTheme" class="select" style="margin-top:4px">
-            ${[['ocean_blue','墨韵深蓝（深度/职场）'],['coral_warm','珊瑚暖橙（情感/母婴）'],['ink_minimal','极简雅黑（知乎/人文）'],['forest_jade','松石森绿（生活/养生）']].map(([k,v]) => `<option value="${k}" ${(a?.theme_color||'ocean_blue')===k?'selected':''}>${v}</option>`).join('')}
+            ${getThemeOptionsHtml(a?.theme_color || 'ocean_blue')}
           </select>
         </label>
         <label style="display:flex;align-items:center;gap:8px;padding:9px 11px;border:1px solid var(--line);border-radius:10px;cursor:pointer;font-size:12.5px;font-weight:600">
@@ -1537,6 +1673,7 @@ async function submitAccount(accountId) {
     persona: (document.getElementById('acctPersona')?.value || '').trim(),
     theme_color: document.getElementById('acctTheme')?.value || 'ocean_blue',
     prompt_template: existingAcct?.prompt_template || '',
+    style_samples: existingAcct?.style_samples || '',
     audience_profile: existingAcct?.audience_profile || '',
     region_focus: existingAcct?.region_focus || '',
     main_article_rule: existingAcct?.main_article_rule || '正常采集热点新闻深度改写',

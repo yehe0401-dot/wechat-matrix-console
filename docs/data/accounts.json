@@ -25,7 +25,8 @@
       "main_article_rule": "正常采集热点新闻深度改写",
       "sub_enabled": true,
       "sub_category": "地域类别",
-      "sub_article_rule": "结合江浙沪本地生活与消费场景写轻快副稿"
+      "sub_article_rule": "结合江浙沪本地生活与消费场景写轻快副稿",
+      "style_samples": ""
     },
     {
       "id": 17,
@@ -52,7 +53,8 @@
       "main_article_rule": "正常采集热点新闻深度改写",
       "sub_enabled": true,
       "sub_category": "地域类别",
-      "sub_article_rule": "结合本号地域倾向抓取本地生活或地域话题生成副稿"
+      "sub_article_rule": "结合本号地域倾向抓取本地生活或地域话题生成副稿",
+      "style_samples": ""
     },
     {
       "id": 18,
@@ -80,7 +82,8 @@
       "main_article_rule": "正常采集热点新闻深度改写",
       "sub_enabled": true,
       "sub_category": "地域类别",
-      "sub_article_rule": "结合本号地域倾向抓取本地生活或地域话题生成副稿"
+      "sub_article_rule": "结合本号地域倾向抓取本地生活或地域话题生成副稿",
+      "style_samples": ""
     },
     {
       "id": 19,
@@ -107,7 +110,8 @@
       "main_article_rule": "正常采集热点新闻深度改写",
       "sub_enabled": true,
       "sub_category": "地域类别",
-      "sub_article_rule": "结合本号地域倾向抓取本地生活或地域话题生成副稿"
+      "sub_article_rule": "结合本号地域倾向抓取本地生活或地域话题生成副稿",
+      "style_samples": ""
     },
     {
       "id": 20,
@@ -134,7 +138,8 @@
       "main_article_rule": "正常采集热点新闻深度改写",
       "sub_enabled": true,
       "sub_category": "地域类别",
-      "sub_article_rule": "结合本号地域倾向抓取本地生活或地域话题生成副稿"
+      "sub_article_rule": "结合本号地域倾向抓取本地生活或地域话题生成副稿",
+      "style_samples": ""
     }
   ],
   "total": 5

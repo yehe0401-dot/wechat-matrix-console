@@ -14,6 +14,7 @@ from src.config import (
     get_wechat_api_base,
     is_dry_run,
 )
+from src.cover_gen import generate_article_cover
 from src.db import (
     create_draft,
     get_account,
@@ -26,9 +27,10 @@ from src.db import (
     log_api_call,
     replace_draft_regenerated,
     set_cache,
+    update_draft_cover,
     update_draft_push_status,
 )
-from src.formatter import build_standalone_preview_page, markdown_to_wechat_html
+from src.formatter import build_standalone_preview_page, markdown_to_wechat_html_with_stats
 from src.writer import cook_dish_for_window
 
 # ============================================================================
@@ -175,6 +177,28 @@ def push_existing_draft_to_wechat(draft_id: int) -> dict[str, Any]:
         raise ValueError(f"公众号 #{draft['account_id']} 不存在")
 
     dry_run = is_dry_run()
+    theme_style = draft.get("theme_style") or account.get("theme_color") or "ocean_blue"
+    cover_url = (draft.get("cover_file") or "").strip()
+    cover_disk_path: Path | None = None
+    if cover_url.startswith("/previews/"):
+        cand = PREVIEW_DIR / cover_url.split("/previews/", 1)[1]
+        if cand.exists():
+            cover_disk_path = cand
+    if not cover_disk_path:
+        cover_fname = f"cover_{draft_id}_{int(time.time())}.jpg"
+        cover_disk_path = PREVIEW_DIR / cover_fname
+        try:
+            generate_article_cover(
+                title=draft["title"],
+                account_name=account["name"],
+                target_path=cover_disk_path,
+                theme_key=theme_style,
+            )
+            cover_url = f"/previews/{cover_fname}"
+            update_draft_cover(draft_id, cover_url)
+        except Exception:
+            cover_disk_path = None
+
     preview_filename = f"draft_{draft_id}_{int(time.time())}.html"
     preview_path = PREVIEW_DIR / preview_filename
     standalone_html = build_standalone_preview_page(
@@ -182,6 +206,8 @@ def push_existing_draft_to_wechat(draft_id: int) -> dict[str, Any]:
         digest=draft["digest"],
         account_name=account["name"],
         wechat_html=draft["html_content"],
+        cover_url=cover_url,
+        theme_key=theme_style,
     )
     preview_path.write_text(standalone_html, encoding="utf-8")
     preview_url = f"/previews/{preview_filename}"
@@ -213,9 +239,8 @@ def push_existing_draft_to_wechat(draft_id: int) -> dict[str, Any]:
 
     try:
         token = get_access_token(account["appid"], account["secret"])
-        thumb_media_id = get_or_upload_thumb_media_id(
-            account["appid"], account["secret"], account.get("cover_path", "assets/default_cover.jpg")
-        )
+        thumb_source = str(cover_disk_path) if cover_disk_path and cover_disk_path.exists() else account.get("cover_path", "assets/default_cover.jpg")
+        thumb_media_id = get_or_upload_thumb_media_id(account["appid"], account["secret"], thumb_source)
         api_base = get_wechat_api_base()
         draft_add_url = f"{api_base}/cgi-bin/draft/add"
         article_payload = {
@@ -298,11 +323,14 @@ def cook_and_dispatch_order(
     cooking_angle: str = "",
     chef_note: str = "",
     push_to_draft_box: bool = True,
+    use_deep_fetch: bool = True,
+    deep_polish: bool = False,
+    benchmark_article: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Manager order execution: cook selected ingredient(s) for 1 or multiple Serving Windows with fault isolation."""
+    """Manager order execution: cook selected topics for 1 or multiple accounts with fault isolation."""
     topics = get_topics_by_ids(topic_ids)
     if not topics:
-        raise ValueError("未找到所选食材记录")
+        raise ValueError("未找到所选热点记录")
     if not account_ids:
         raise ValueError("请至少勾选 1 个公众号")
 
@@ -327,12 +355,18 @@ def cook_and_dispatch_order(
                 chosen_ingredients=chosen_ingredients,
                 cooking_angle=cooking_angle,
                 chef_note=chef_note,
+                use_deep_fetch=use_deep_fetch,
+                deep_polish=deep_polish,
+                benchmark_article=benchmark_article,
             )
-            html_content = markdown_to_wechat_html(
+            theme_style = account.get("theme_color", "ocean_blue")
+            html_content, fmt_stats = markdown_to_wechat_html_with_stats(
                 cooked["markdown"],
-                theme_key=account.get("theme_color", "ocean_blue"),
+                theme_key=theme_style,
                 account_name=account["name"],
             )
+            q_rep = dict(cooked.get("quality_report") or {})
+            q_rep.update(fmt_stats)
             draft = create_draft(
                 {
                     "topic_id": topics[0]["id"],
@@ -344,7 +378,9 @@ def cook_and_dispatch_order(
                     "html_content": html_content,
                     "themes": merged_themes[:5],
                     "recipe_note": cooked.get("recipe_note", ""),
-                    "theme_style": account.get("theme_color", "ocean_blue"),
+                    "theme_style": theme_style,
+                    "title_candidates": cooked.get("title_candidates") or [],
+                    "quality_report": q_rep,
                     "status": "pending",
                     "is_dry_run": is_dry_run(),
                 }
@@ -430,9 +466,25 @@ def regenerate_draft(
         chosen_ingredients=None,
         cooking_angle=cooking_angle or "",
         chef_note=chef_note or "重新生成版本，优化开头前三句并换一种表达节奏",
+        use_deep_fetch=True,
     )
     theme_style = account.get("theme_color") or existing.get("theme_style") or "ocean_blue"
-    html_content = markdown_to_wechat_html(cooked["markdown"], theme_key=theme_style, account_name=account["name"])
+    html_content, fmt_stats = markdown_to_wechat_html_with_stats(cooked["markdown"], theme_key=theme_style, account_name=account["name"])
+    q_rep = dict(cooked.get("quality_report") or {})
+    q_rep.update(fmt_stats)
+
+    cover_fname = f"cover_{draft_id}_{int(time.time())}.jpg"
+    cover_url = ""
+    try:
+        generate_article_cover(
+            title=cooked["title"],
+            account_name=account["name"],
+            target_path=PREVIEW_DIR / cover_fname,
+            theme_key=theme_style,
+        )
+        cover_url = f"/previews/{cover_fname}"
+    except Exception:
+        cover_url = existing.get("cover_file") or ""
 
     # Refresh local standalone preview immediately
     preview_filename = f"draft_{draft_id}_{int(time.time())}.html"
@@ -442,6 +494,8 @@ def regenerate_draft(
         digest=cooked["digest"],
         account_name=account["name"],
         wechat_html=html_content,
+        cover_url=cover_url,
+        theme_key=theme_style,
     )
     preview_path.write_text(standalone_html, encoding="utf-8")
     preview_url = f"/previews/{preview_filename}"
@@ -456,6 +510,9 @@ def regenerate_draft(
         theme_style=theme_style,
         is_dry_run=is_dry_run(),
         preview_file=preview_url,
+        title_candidates=cooked.get("title_candidates") or [],
+        cover_file=cover_url,
+        quality_report=q_rep,
     )
     if push_to_draft_box:
         updated = push_existing_draft_to_wechat(draft_id)
@@ -528,7 +585,9 @@ def one_click_generate_for_account(account_id: int, push_to_draft_box: bool = Tr
                 article_role=role,
             )
             theme_style = account.get("theme_color") or "ocean_blue"
-            html_content = markdown_to_wechat_html(cooked["markdown"], theme_key=theme_style, account_name=account["name"])
+            html_content, fmt_stats = markdown_to_wechat_html_with_stats(cooked["markdown"], theme_key=theme_style, account_name=account["name"])
+            q_rep = dict(cooked.get("quality_report") or {})
+            q_rep.update(fmt_stats)
             draft = create_draft({
                 "topic_id": topic["id"],
                 "account_id": account["id"],
@@ -541,6 +600,8 @@ def one_click_generate_for_account(account_id: int, push_to_draft_box: bool = Tr
                 "recipe_note": cooked.get("recipe_note", ""),
                 "theme_style": theme_style,
                 "article_role": role,
+                "title_candidates": cooked.get("title_candidates") or [],
+                "quality_report": q_rep,
                 "status": "pending",
                 "is_dry_run": is_dry_run(),
             })

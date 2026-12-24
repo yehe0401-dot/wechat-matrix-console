@@ -11,13 +11,19 @@
   "scheduler_enabled": true,
   "fetch_cron_hours": "0,8,12,14,18,20,22",
   "next_auto_fetch_at": "",
-  "last_fetch_at": "2026-12-24 20:25:39",
+  "last_fetch_at": "2026-12-25 00:00:16",
   "has_demo_data": true,
   "themes": {
-    "ocean_blue": "墨韵深蓝（深度/职场）",
-    "coral_warm": "珊瑚暖橙（情感/母婴）",
-    "ink_minimal": "极简雅黑（知乎/人文）",
-    "forest_jade": "松石森绿（生活/养生）"
+    "ocean_blue": "板岩深蓝（深度 / 职场）",
+    "coral_warm": "尘粉暖刊（情感 / 育儿）",
+    "ink_minimal": "极简雅墨（知乎 / 评论）",
+    "forest_jade": "板岩松青（生活 / 民生）",
+    "parchment_warm": "羊皮暖琥珀（书评 / 叙事）",
+    "sage_calm": "鼠尾草轻刊（效率 / 生活）",
+    "lavender_soft": "薰衣草随笔（人文 / 心理）",
+    "slate_tech": "科技灰蓝（AI / 数码）",
+    "crimson_press": "财经晚报（商业 / 宏观）",
+    "warm_neutral": "暖灰手账（消费 / 种草）"
   },
   "ingredient_baskets": [
     "社会民生",
@@ -27,5 +33,5 @@
     "婚恋关系",
     "家庭教育"
   ],
-  "snapshot_exported_at": "2026-12-24 21:13:00"
+  "snapshot_exported_at": "2026-12-25 00:54:41"
 }

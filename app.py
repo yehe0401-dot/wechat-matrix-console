@@ -50,7 +50,7 @@ from src.config import (
     is_scheduler_enabled,
     set_env_key,
 )
-from src.cover_gen import ensure_default_cover
+from src.cover_gen import ensure_default_cover, generate_article_cover
 from src.db import (
     INGREDIENT_BASKETS,
     clear_demo_data,
@@ -72,7 +72,7 @@ from src.db import (
     update_draft_content,
 )
 from src.fetcher import fetch_all_hot_topics
-from src.formatter import THEMES, build_standalone_preview_page, markdown_to_wechat_html
+from src.formatter import THEMES, build_standalone_preview_page, markdown_to_wechat_html, markdown_to_wechat_html_with_stats
 from src.wechat_draft import (
     batch_generate_and_push,
     cook_and_dispatch_order,
@@ -176,6 +176,9 @@ class CookOrderIn(BaseModel):
     cooking_angle: str = ""
     chef_note: str = ""
     push_to_draft_box: bool = True
+    use_deep_fetch: bool = True
+    deep_polish: bool = False
+    benchmark_article_id: int | None = None
 
 
 class BenchmarkUrlIn(BaseModel):
@@ -230,6 +233,7 @@ class AccountIn(BaseModel):
     sub_enabled: bool = True
     sub_category: str = "地域类别"
     sub_article_rule: str = "结合本号地域倾向抓取本地生活或地域话题生成副稿"
+    style_samples: str = ""
 
 
 @app.get("/", include_in_schema=False)
@@ -396,6 +400,13 @@ async def api_manual_import_topics(body: ManualTopicsIn) -> dict[str, Any]:
 @app.post("/api/drafts/cook")
 async def api_cook_order(body: CookOrderIn) -> dict[str, Any]:
     try:
+        bench_art = None
+        if body.benchmark_article_id:
+            dash = get_benchmark_dashboard()
+            for ar in dash.get("articles", []):
+                if int(ar.get("id") or 0) == int(body.benchmark_article_id):
+                    bench_art = ar
+                    break
         return await asyncio.to_thread(
             cook_and_dispatch_order,
             body.topic_ids,
@@ -404,6 +415,9 @@ async def api_cook_order(body: CookOrderIn) -> dict[str, Any]:
             body.cooking_angle,
             body.chef_note,
             body.push_to_draft_box,
+            body.use_deep_fetch,
+            body.deep_polish,
+            bench_art,
         )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -480,7 +494,38 @@ async def api_preview_markdown(body: PreviewMarkdownIn) -> dict[str, str]:
 @app.put("/api/drafts/{draft_id}")
 async def api_update_draft(draft_id: int, body: DraftUpdateIn) -> dict[str, Any]:
     try:
-        updated = update_draft_content(draft_id, body.title, body.digest, body.markdown, body.theme_style)
+        existing = get_draft(draft_id)
+        if not existing:
+            raise ValueError(f"草稿 #{draft_id} 不存在")
+        style = body.theme_style or existing.get("theme_style") or "ocean_blue"
+        html_out, fmt_stats = markdown_to_wechat_html_with_stats(body.markdown, style, existing["account_name"])
+        q_rep = dict(existing.get("quality_report") or {})
+        q_rep.update(fmt_stats)
+
+        # Regenerate 900x383 cover whenever title or theme changes
+        cover_url = existing.get("cover_file") or ""
+        if (body.title.strip() != existing["title"]) or (style != existing.get("theme_style")) or not cover_url:
+            cov_fname = f"cover_{draft_id}_{int(datetime.now().timestamp())}.jpg"
+            try:
+                generate_article_cover(
+                    title=body.title.strip(),
+                    account_name=existing["account_name"],
+                    target_path=PREVIEW_DIR / cov_fname,
+                    theme_key=style,
+                )
+                cover_url = f"/previews/{cov_fname}"
+            except Exception:
+                pass
+
+        updated = update_draft_content(
+            draft_id,
+            body.title,
+            body.digest,
+            body.markdown,
+            style,
+            cover_file=cover_url,
+            quality_report=q_rep,
+        )
         # Refresh standalone preview file immediately so edits show up on preview link
         pf = (updated.get("preview_file") or "").strip()
         if pf.startswith("/previews/"):
@@ -492,6 +537,8 @@ async def api_update_draft(draft_id: int, body: DraftUpdateIn) -> dict[str, Any]
                     digest=updated["digest"],
                     account_name=updated["account_name"],
                     wechat_html=updated["html_content"],
+                    cover_url=updated.get("cover_file") or "",
+                    theme_key=style,
                 )
                 target.write_text(standalone, encoding="utf-8")
         return updated

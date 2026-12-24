@@ -179,7 +179,11 @@ def init_db() -> None:
         _ensure_column(conn, "accounts", "sub_enabled INTEGER NOT NULL DEFAULT 1")
         _ensure_column(conn, "accounts", "sub_category TEXT NOT NULL DEFAULT '地域类别'")
         _ensure_column(conn, "accounts", "sub_article_rule TEXT NOT NULL DEFAULT '结合本号地域倾向抓取本地生活或地域话题生成副稿'")
+        _ensure_column(conn, "accounts", "style_samples TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "drafts", "article_role TEXT NOT NULL DEFAULT 'main'")
+        _ensure_column(conn, "drafts", "title_candidates TEXT NOT NULL DEFAULT '[]'")
+        _ensure_column(conn, "drafts", "cover_file TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "drafts", "quality_report TEXT NOT NULL DEFAULT '{}'")
         _ensure_column(conn, "hot_topics", "board_rank INTEGER NOT NULL DEFAULT 999")
         _ensure_column(conn, "hot_topics", "is_live INTEGER NOT NULL DEFAULT 1")
 
@@ -219,6 +223,9 @@ def row_to_topic(row: sqlite3.Row) -> dict[str, Any]:
 def row_to_draft(row: sqlite3.Row) -> dict[str, Any]:
     d = dict(row)
     d["themes"] = _loads(d.get("themes", "[]"), [])
+    d["title_candidates"] = _loads(d.get("title_candidates", "[]"), [])
+    d["quality_report"] = _loads(d.get("quality_report", "{}"), {})
+    d["cover_file"] = d.get("cover_file") or ""
     d["is_dry_run"] = bool(d["is_dry_run"])
     d["is_demo"] = bool(d["is_demo"])
     return d
@@ -282,6 +289,7 @@ def create_or_update_account(payload: dict[str, Any], account_id: int | None = N
         1 if payload.get("sub_enabled", True) else 0,
         (payload.get("sub_category") or "地域类别").strip(),
         (payload.get("sub_article_rule") or "结合本号地域倾向抓取本地生活或地域话题生成副稿").strip(),
+        (payload.get("style_samples") or "").strip(),
     )
     with get_conn() as conn:
         if account_id:
@@ -289,7 +297,7 @@ def create_or_update_account(payload: dict[str, Any], account_id: int | None = N
                 "UPDATE accounts SET name=?, platform_pool=?, appid=?, secret=?, is_verified=?, "
                 "persona=?, preferred_themes=?, theme_color=?, cover_path=?, enabled=?, "
                 "prompt_template=?, audience_profile=?, region_focus=?, main_article_rule=?, "
-                "sub_enabled=?, sub_category=?, sub_article_rule=?, updated_at=? WHERE id=?",
+                "sub_enabled=?, sub_category=?, sub_article_rule=?, style_samples=?, updated_at=? WHERE id=?",
                 (*fields, ts, account_id),
             )
             target_id = account_id
@@ -297,8 +305,8 @@ def create_or_update_account(payload: dict[str, Any], account_id: int | None = N
             cur = conn.execute(
                 "INSERT INTO accounts(name, platform_pool, appid, secret, is_verified, persona, preferred_themes, "
                 "theme_color, cover_path, enabled, prompt_template, audience_profile, region_focus, "
-                "main_article_rule, sub_enabled, sub_category, sub_article_rule, is_demo, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
+                "main_article_rule, sub_enabled, sub_category, sub_article_rule, style_samples, is_demo, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
                 (*fields, ts, ts),
             )
             target_id = int(cur.lastrowid)
@@ -545,12 +553,16 @@ def create_draft(data: dict[str, Any]) -> dict[str, Any]:
     with get_conn() as conn:
         cur = conn.execute(
             "INSERT INTO drafts(topic_id, account_id, account_name, title, digest, markdown, html_content, "
-            "themes, recipe_note, theme_style, article_role, status, is_dry_run, wechat_media_id, preview_file, error_msg, "
-            "is_demo, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "themes, recipe_note, theme_style, article_role, title_candidates, cover_file, quality_report, "
+            "status, is_dry_run, wechat_media_id, preview_file, error_msg, "
+            "is_demo, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 data.get("topic_id"), int(data["account_id"]), data["account_name"], data["title"], data.get("digest", ""),
                 data["markdown"], data["html_content"], json.dumps(data.get("themes", []), ensure_ascii=False),
                 data.get("recipe_note", ""), data.get("theme_style", "ocean_blue"), data.get("article_role", "main") or "main",
+                json.dumps(data.get("title_candidates", []), ensure_ascii=False),
+                data.get("cover_file", ""),
+                json.dumps(data.get("quality_report", {}), ensure_ascii=False),
                 data.get("status", "pending"),
                 1 if data.get("is_dry_run", True) else 0, data.get("wechat_media_id", ""), data.get("preview_file", ""),
                 data.get("error_msg", ""), 1 if data.get("is_demo", False) else 0, ts, ts,
@@ -568,20 +580,45 @@ def get_draft(draft_id: int) -> dict[str, Any] | None:
     return row_to_draft(row) if row else None
 
 
-def update_draft_content(draft_id: int, title: str, digest: str, markdown_text: str, theme_style: str | None = None) -> dict[str, Any]:
+def update_draft_content(
+    draft_id: int,
+    title: str,
+    digest: str,
+    markdown_text: str,
+    theme_style: str | None = None,
+    cover_file: str | None = None,
+    quality_report: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     existing = get_draft(draft_id)
     if not existing:
         raise ValueError(f"草稿 #{draft_id} 不存在")
     style = theme_style or existing.get("theme_style", "ocean_blue")
     html_content = markdown_to_wechat_html(markdown_text, style, existing["account_name"])
+    cov = cover_file if cover_file is not None else (existing.get("cover_file") or "")
+    qr = quality_report if quality_report is not None else (existing.get("quality_report") or {})
     with get_conn() as conn:
         conn.execute(
-            "UPDATE drafts SET title=?, digest=?, markdown=?, html_content=?, theme_style=?, updated_at=? WHERE id=?",
-            (title.strip(), digest.strip(), markdown_text, html_content, style, now_str(), draft_id),
+            "UPDATE drafts SET title=?, digest=?, markdown=?, html_content=?, theme_style=?, cover_file=?, quality_report=?, updated_at=? WHERE id=?",
+            (
+                title.strip(),
+                digest.strip(),
+                markdown_text,
+                html_content,
+                style,
+                cov,
+                json.dumps(qr, ensure_ascii=False),
+                now_str(),
+                draft_id,
+            ),
         )
     updated = get_draft(draft_id)
     assert updated is not None
     return updated
+
+
+def update_draft_cover(draft_id: int, cover_file: str) -> None:
+    with get_conn() as conn:
+        conn.execute("UPDATE drafts SET cover_file=?, updated_at=? WHERE id=?", (cover_file, now_str(), draft_id))
 
 
 def update_draft_push_status(draft_id: int, status: str, is_dry_run: bool, wechat_media_id: str = "", preview_file: str = "", error_msg: str = "") -> dict[str, Any]:
@@ -672,10 +709,14 @@ def replace_draft_regenerated(
     theme_style: str,
     is_dry_run: bool,
     preview_file: str = "",
+    title_candidates: list[dict[str, str]] | None = None,
+    cover_file: str = "",
+    quality_report: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     with get_conn() as conn:
         conn.execute(
             "UPDATE drafts SET title=?, digest=?, markdown=?, html_content=?, recipe_note=?, theme_style=?, "
+            "title_candidates=?, cover_file=?, quality_report=?, "
             "status='pending', is_dry_run=?, wechat_media_id='', preview_file=?, error_msg='', updated_at=? WHERE id=?",
             (
                 title.strip(),
@@ -684,6 +725,9 @@ def replace_draft_regenerated(
                 html_content,
                 recipe_note,
                 theme_style,
+                json.dumps(title_candidates or [], ensure_ascii=False),
+                cover_file or "",
+                json.dumps(quality_report or {}, ensure_ascii=False),
                 1 if is_dry_run else 0,
                 preview_file,
                 now_str(),

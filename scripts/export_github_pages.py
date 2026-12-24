@@ -59,10 +59,10 @@ def main() -> None:
     )
     (DOCS_DIR / "index.html").write_text(idx_html, encoding="utf-8")
 
-    # 3. Copy local draft preview HTML files
+    # 3. Copy local draft preview HTML and cover JPG files
     if PREVIEW_DIR.exists():
-        for html_file in PREVIEW_DIR.glob("*.html"):
-            shutil.copy2(html_file, DOCS_DIR / "previews" / html_file.name)
+        for pf in list(PREVIEW_DIR.glob("*.html")) + list(PREVIEW_DIR.glob("*.jpg")) + list(PREVIEW_DIR.glob("*.png")):
+            shutil.copy2(pf, DOCS_DIR / "previews" / pf.name)
 
     # 4. Export sanitized JSON snapshots
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -106,6 +106,9 @@ def main() -> None:
         pf = (d.get("preview_file") or "").strip()
         if pf.startswith("/previews/"):
             d["preview_file"] = "." + pf
+        cf = (d.get("cover_file") or "").strip()
+        if cf.startswith("/previews/"):
+            d["cover_file"] = "." + cf
     dates = list_draft_dates()
     today_total = sum(x["total"] for x in dates if x["date"] == today_str)
     history_total = sum(x["total"] for x in dates if x["date"] < today_str)
