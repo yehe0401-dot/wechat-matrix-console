@@ -67,6 +67,49 @@ def render_wide_cover(bg_path: Path, out_path: Path, tag: str, lines: list[str],
     cov.save(out_path, format="JPEG", quality=93)
 
 
+def render_celeb_wide_cover(bg_path: Path, out_path: Path, headline: str, sub: str, accent_rgb: tuple[int, int, int]) -> None:
+    """900x383 cover tailored for real two-person entertainment frames: keeps faces 100% clear in upper 70%,
+    places crisp text inside a sleek bottom gradient bar."""
+    src = Image.open(bg_path).convert("RGB")
+    CW, CH = 900, 383
+    sw, sh = src.size
+    # Crop upper-middle region where faces sit cleanly (avoiding YouTube bottom title banner)
+    crop_h = int(sh * 0.74)
+    crop_top = int(sh * 0.04)
+    region = src.crop((0, crop_top, sw, min(sh, crop_top + crop_h)))
+    # Fit to 900x383 keeping top-center faces intact
+    rw, rh = region.size
+    target_r = CW / CH
+    if (rw / rh) < target_r:
+        nh = int(rw / target_r)
+        top = max(0, (rh - nh) // 3)
+        region = region.crop((0, top, rw, min(rh, top + nh)))
+    else:
+        nw = int(rh * target_r)
+        left = max(0, (rw - nw) // 2)
+        region = region.crop((left, 0, min(rw, left + nw), rh))
+    bg = region.resize((CW, CH), Image.Resampling.LANCZOS)
+
+    # Smooth bottom gradient scrim (keeps faces bright and clear at top)
+    ov = Image.new("RGBA", (CW, CH), (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+    for y in range(215, CH):
+        alpha = int(225 * ((y - 215) / (CH - 215)) ** 1.15)
+        od.line([(0, y), (CW, y)], fill=(14, 18, 24, alpha))
+    cov = Image.alpha_composite(bg.convert("RGBA"), ov).convert("RGB")
+    cd = ImageDraw.Draw(cov)
+
+    ft_tit, ft_sub = F_BOLD(34), F_MED(17)
+    bb = cd.textbbox((0, 0), headline, font=ft_tit)
+    tx = (CW - (bb[2] - bb[0])) / 2
+    cd.text((tx + 2, 286 + 2), headline, fill=(0, 0, 0), font=ft_tit)
+    cd.text((tx, 286), headline, fill=(255, 253, 248), font=ft_tit)
+
+    sb = cd.textbbox((0, 0), sub, font=ft_sub)
+    cd.text(((CW - (sb[2] - sb[0])) / 2, 336), sub, fill=accent_rgb, font=ft_sub)
+    cov.save(out_path, format="JPEG", quality=93)
+
+
 def render_3col_infographic(
     out_path: Path,
     header_title: str,
@@ -162,17 +205,21 @@ def main() -> None:
                     fp.unlink(missing_ok=True)
             delete_draft(int(old["id"]))
 
-    # Ensure our verified free commercial real photos are named cleanly & remove old AI / unused candidate images
-    hulunbuir_src = PREVIEW_DIR / "photo_cand_hulunbuir.jpg"
-    xufei_real = PREVIEW_DIR / "photo_chao_xufei_real.jpg"
-    if hulunbuir_src.exists():
-        shutil.copy2(hulunbuir_src, xufei_real)
+    # Copy verified MangoTV official 后会友期 2-person close-ups for 许飞 & 厉娜
+    cand_dir = Path(r"C:\Users\16227\.gemini\antigravity\brain\89987b1c-5f5b-45ee-9c99-a2265144d510\scratch\xufei_cands")
+    mgtv1_src = cand_dir / "cand_2_yt_HQ8juAO2ono.jpg"
+    mgtv2_src = cand_dir / "cand_4_yt_Giv9lcUmxmY.jpg"
+    if mgtv1_src.exists():
+        shutil.copy2(mgtv1_src, PREVIEW_DIR / "photo_chao_xufei_mgtv_1.jpg")
+    if mgtv2_src.exists():
+        shutil.copy2(mgtv2_src, PREVIEW_DIR / "photo_chao_xufei_mgtv_2.jpg")
 
     for stale in (
         "art_chao_xufei.jpg",
         "art_chao_rail.jpg",
         "art_yanling_grad.jpg",
         "art_yanling_jd.jpg",
+        "photo_chao_xufei_real.jpg",
         "photo_cand_hulunbuir.jpg",
         "photo_cand_grassland.jpg",
         "photo_cand_music_festival.jpg",
@@ -184,14 +231,13 @@ def main() -> None:
     ):
         (PREVIEW_DIR / stale).unlink(missing_ok=True)
 
-    # Render 4 bespoke covers strictly from verified FREE real photographs (ZERO AI images)
-    render_wide_cover(
-        PREVIEW_DIR / "photo_chao_xufei_real.jpg",
+    # Render 4 bespoke covers strictly from verified FREE real photographs / official show frames (ZERO AI images)
+    render_celeb_wide_cover(
+        PREVIEW_DIR / "photo_chao_xufei_mgtv_1.jpg",
         PREVIEW_DIR / "cover_chao_xufei_900x383.jpg",
-        "潮潮星球 · 熟面孔观察",
-        ["许飞厉娜大结局", "双向选择不和解", "体面散场有多清醒"],
-        "20年旧友告别 · 写给成年人的边界感",
-        (236, 198, 198),
+        "许飞厉娜大结局双向不和解",
+        "《后会友期》收官 · 20年旧友体面告别",
+        (246, 212, 206),
     )
     generate_square_cover(
         title="南京半小时直达5城\n苏州486.5对列车",
@@ -402,7 +448,7 @@ def main() -> None:
 
 厉娜也给出了同样的默契：心结松了，但没必要勉强退回二十年前的亲密。
 
-![草原暮色风光实拍（免费商用图源：Wikimedia Commons / 大漠1208，CC BY 3.0）](/previews/photo_chao_xufei_real.jpg)
+![厉娜与许飞在《后会友期》收官对谈画面（图源：芒果TV官方节目公开画面）](/previews/photo_chao_xufei_mgtv_1.jpg)
 
 ## 那首没唱出来的歌，和那封写完的信
 
@@ -411,6 +457,8 @@ def main() -> None:
 节目里，许飞第一次说出一件藏了很久的旧事：当年她其实给厉娜写过一首歌。只是两人的关系在半路突然断了，这首歌就一直压在抽屉里，再没送出去，也从来没有公开唱过。
 
 到了大结局，许飞用一封手写信把这些年的别扭、委屈和遗憾摊开在阳光下。两个人红着眼眶拥抱，没有互相指责谁先变了，而是用一句“感谢我的人生你曾出现过”，替近二十年的纠葛画上了一个干净的句号。
+
+![许飞在节目中唱出写给厉娜的歌并落泪（图源：芒果TV《后会友期》官方公开画面）](/previews/photo_chao_xufei_mgtv_2.jpg)
 
 ![《后会友期》许飞与厉娜大结局关键脉络梳理](/previews/info_chao_xufei.jpg)
 
