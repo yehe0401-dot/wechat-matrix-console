@@ -498,6 +498,8 @@ def build_standalone_preview_page(
     safe_digest = html.escape(digest)
     safe_acc = html.escape(account_name)
     theme_label = html.escape(THEMES.get(theme_key, THEMES["ocean_blue"])["label"])
+    # Make /previews/ image paths relative inside standalone preview HTML so both localhost and GitHub Pages load cleanly
+    preview_body_html = re.sub(r'src="/previews/([^"]+)"', r'src="\1"', wechat_html or "")
     cover_block = ""
     if cover_url:
         # Relative path works both on local FastAPI (/previews/...) and GitHub Pages (./...)
@@ -547,7 +549,7 @@ def build_standalone_preview_page(
     <div style="background:#f8f9fa;border-radius:8px;padding:10px 12px;font-size:13px;color:#595959;line-height:1.6;margin-bottom:18px;border:1px solid rgba(15,23,42,0.05);">
       摘要：{safe_digest}
     </div>
-    <div id="wechatArticleBody">{wechat_html}</div>
+    <div id="wechatArticleBody">{preview_body_html}</div>
   </div>
   <script>
     function copyForWeChat() {{

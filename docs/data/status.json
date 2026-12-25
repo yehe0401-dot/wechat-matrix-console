@@ -11,7 +11,7 @@
   "scheduler_enabled": true,
   "fetch_cron_hours": "0,8,12,14,18,20,22",
   "next_auto_fetch_at": "",
-  "last_fetch_at": "2026-12-25 00:00:16",
+  "last_fetch_at": "2026-12-25 16:38:40",
   "has_demo_data": true,
   "themes": {
     "ocean_blue": "板岩深蓝（深度 / 职场）",
@@ -33,5 +33,5 @@
     "婚恋关系",
     "家庭教育"
   ],
-  "snapshot_exported_at": "2026-12-25 04:46:11"
+  "snapshot_exported_at": "2026-12-25 16:44:22"
 }
