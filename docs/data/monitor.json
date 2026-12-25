@@ -11,10 +11,10 @@
     "/datacube/getusercumulate"
   ],
   "kpis": {
-    "total_accounts": 5,
-    "verified_accounts": 3,
+    "total_accounts": 7,
+    "verified_accounts": 5,
     "real_cred_accounts": 0,
-    "ok_calls_24h": 6,
+    "ok_calls_24h": 0,
     "fail_calls_24h": 0,
     "total_logs": 6
   },
@@ -112,6 +112,44 @@
       "last_is_dry_run": true,
       "quota": null,
       "total_calls": 1,
+      "fail_calls": 0
+    },
+    {
+      "id": 21,
+      "name": "潮潮星球",
+      "is_verified": true,
+      "has_real_cred": false,
+      "appid_masked": "未填写",
+      "last_sync_at": "",
+      "last_action": "",
+      "last_endpoint": "",
+      "last_ok": null,
+      "last_errcode": null,
+      "last_errmsg": "",
+      "last_records": 0,
+      "last_latency_ms": 0,
+      "last_is_dry_run": null,
+      "quota": null,
+      "total_calls": 0,
+      "fail_calls": 0
+    },
+    {
+      "id": 22,
+      "name": "研灵同学",
+      "is_verified": true,
+      "has_real_cred": false,
+      "appid_masked": "未填写",
+      "last_sync_at": "",
+      "last_action": "",
+      "last_endpoint": "",
+      "last_ok": null,
+      "last_errcode": null,
+      "last_errmsg": "",
+      "last_records": 0,
+      "last_latency_ms": 0,
+      "last_is_dry_run": null,
+      "quota": null,
+      "total_calls": 0,
       "fail_calls": 0
     }
   ],

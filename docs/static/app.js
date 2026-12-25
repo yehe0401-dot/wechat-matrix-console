@@ -1267,7 +1267,10 @@ function renderDrafts() {
     const cands = Array.isArray(d.title_candidates) ? d.title_candidates : [];
     const qr = (d.quality_report && typeof d.quality_report === 'object') ? d.quality_report : {};
     const coverSrc = d.cover_file || '';
+    const isSubRole = d.article_role === 'sub';
+    const comments = Array.isArray(d.author_comments) ? d.author_comments : [];
     const qTags = [];
+    if (d.schedule_slot) qTags.push(`<span class="tag tag-purple">${esc(d.schedule_slot)}</span>`);
     if (qr.human_score) qTags.push(`<span class="tag tag-green">人声度 ${qr.human_score}</span>`);
     if (qr.cjk_chars) qTags.push(`<span class="tag">${qr.cjk_chars} 字</span>`);
     if (qr.title_ok === true) qTags.push(`<span class="tag tag-green">标题合规</span>`);
@@ -1279,11 +1282,11 @@ function renderDrafts() {
     if (qr.deep_polished) qTags.push(`<span class="tag tag-green">二轮去AI味</span>`);
     return `
     <div class="panel" style="margin-bottom:0;display:flex;flex-direction:column;gap:8px">
-      ${coverSrc ? `<div class="draft-cover-wrap" onclick="window.open('${escAttr(d.preview_file || coverSrc)}','_blank')" title="点击打开完整排版预览（含 900×383 安全区检测）"><img src="${esc(coverSrc)}" loading="lazy" alt="900×383 封面" onerror="this.parentElement.remove()"></div>` : ''}
+      ${coverSrc ? `<div class="draft-cover-wrap ${isSubRole ? 'is-square' : ''}" onclick="window.open('${escAttr(d.preview_file || coverSrc)}','_blank')" title="点击打开完整排版预览"><img src="${esc(coverSrc)}" loading="lazy" alt="${isSubRole ? '500×500 方封' : '900×383 横封'}" onerror="this.parentElement.remove()"></div>` : ''}
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
         <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
           <span class="tag tag-blue">${esc(d.account_name || '公众号')}</span>
-          <span class="tag ${d.article_role==='sub'?'tag-purple':''}">${d.article_role==='sub'?'副稿':'主稿'}</span>
+          <span class="tag ${isSubRole?'tag-purple':''}">${isSubRole?'次条 · 方封':'头条 · 横封'}</span>
           <span class="tag">${esc(formatDraftDateLabel(dDate, todayStr))}</span>
           ${isHistory && d.status === 'pending' ? '<span class="tag tag-orange">往期未用</span>' : ''}
         </div>
@@ -1292,6 +1295,13 @@ function renderDrafts() {
       <div style="font-size:15px;font-weight:700;line-height:1.42;color:var(--text)">${esc(d.title)}</div>
       ${d.digest ? `<div style="font-size:12.5px;color:var(--text-2);line-height:1.5">${esc(d.digest)}</div>` : ''}
       ${qTags.length ? `<div style="display:flex;gap:5px;flex-wrap:wrap">${qTags.join('')}</div>` : ''}
+      ${comments.length ? `
+        <details style="background:var(--surface-soft);border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:12px;color:var(--text-2)">
+          <summary style="cursor:pointer;font-weight:600;color:var(--text)">配套 ${comments.length} 条作者互动评论（点击展开）</summary>
+          <div style="margin-top:6px;display:flex;flex-direction:column;gap:5px">
+            ${comments.slice(0, 4).map((c, idx) => `<div style="line-height:1.5"><b>${idx+1}.</b> ${esc(c)}</div>`).join('')}
+          </div>
+        </details>` : ''}
       ${cands.length > 1 ? `
         <div class="title-cands-box">
           <div style="font-size:11px;font-weight:700;color:var(--text-3)">备选标题（点击一键切换主标题并重绘封面）：</div>

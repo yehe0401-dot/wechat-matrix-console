@@ -420,6 +420,10 @@ body.sidebar-collapsed .side-expand-btn { display: inline-flex; }
   background: var(--surface-muted);
   cursor: pointer;
 }
+.draft-cover-wrap.is-square {
+  width: 150px;
+  aspect-ratio: 1 / 1;
+}
 .draft-cover-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .title-cands-box {
   background: var(--surface-soft);

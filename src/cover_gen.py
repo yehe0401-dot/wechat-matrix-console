@@ -47,29 +47,59 @@ def _load_font(candidates: tuple[str, ...], size: int) -> ImageFont.FreeTypeFont
     return ImageFont.load_default()
 
 
+_NO_START_CHARS = set("，。、：；！？,.:;!?）)】》」』”’+-")
+
+
 def _wrap_cjk(text: str, max_chars_per_line: int, max_lines: int = 3) -> list[str]:
-    clean = " ".join((text or "").strip().split())
-    if not clean:
+    raw = (text or "").strip()
+    if not raw:
         return ["深度观察"]
+    # Respect caller-supplied explicit line breaks first
+    if "\n" in raw:
+        explicit = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+        if explicit:
+            return explicit[:max_lines]
+    clean = " ".join(raw.split())
     lines: list[str] = []
     cur = ""
     width_units = 0.0
-    for ch in clean:
+    i = 0
+    while i < len(clean):
+        ch = clean[i]
         w = 1.0 if ord(ch) > 127 else 0.56
         if width_units + w > max_chars_per_line and cur:
-            lines.append(cur)
-            cur = ch
-            width_units = w
+            # Avoid starting next line with punctuation or '+' (e.g., "A+" or "，苏州")
+            if ch in _NO_START_CHARS:
+                if ch in ("，", ",", "、", "：", ":"):
+                    lines.append(cur)
+                    cur = ""
+                    width_units = 0.0
+                    i += 1
+                    continue
+                if cur[-1].isalnum() and ch == "+":
+                    # Move trailing token char + '+' together to next line
+                    tail = cur[-1]
+                    cur = cur[:-1].rstrip("，,、 ")
+                    lines.append(cur)
+                    cur = tail + ch
+                    width_units = 1.12
+                    i += 1
+                    if len(lines) >= max_lines - 1:
+                        break
+                    continue
+            lines.append(cur.rstrip("，,、"))
+            cur = ch.lstrip("，,、 ")
+            width_units = (1.0 if ord(cur) > 127 else 0.56) if cur else 0.0
+            i += 1
             if len(lines) >= max_lines - 1:
                 break
         else:
             cur += ch
             width_units += w
-    # Append remaining chars on last line with ellipsis if needed
-    consumed = sum(len(x) for x in lines) + len(cur)
-    rest = clean[consumed:]
+            i += 1
+    rest = clean[i:]
     if rest:
-        rem = cur + rest
+        rem = (cur + rest).lstrip("，,、 ")
         trimmed = ""
         wu = 0.0
         for ch in rem:
@@ -82,7 +112,7 @@ def _wrap_cjk(text: str, max_chars_per_line: int, max_lines: int = 3) -> list[st
         lines.append(trimmed)
     elif cur:
         lines.append(cur)
-    return lines[:max_lines]
+    return [ln for ln in lines if ln][:max_lines]
 
 
 def generate_article_cover(
@@ -163,6 +193,76 @@ def generate_article_cover(
     draw.text(((W - sub_w) / 2, 318), sub_txt, fill=accent, font=font_sub)
 
     img.save(target_path, format="JPEG", quality=92)
+    return target_path
+
+
+def generate_square_cover(
+    title: str,
+    account_name: str,
+    target_path: Path,
+    theme_key: str = "ocean_blue",
+    subtitle: str = "次条精选 · 实时拆解",
+    bg_image_path: Path | None = None,
+) -> Path:
+    """Render a crisp 500x500 (1:1) WeChat secondary article square cover."""
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    theme = THEMES.get(theme_key, THEMES["ocean_blue"])
+    c1 = _hex_to_rgb(theme.get("cover_bg1", "#1F3347"), (31, 51, 71))
+    c2 = _hex_to_rgb(theme.get("cover_bg2", "#35536E"), (53, 83, 110))
+    accent = _hex_to_rgb(theme.get("cover_accent", "#93C5DF"), (147, 197, 223))
+
+    S = 500
+    if bg_image_path and Path(bg_image_path).exists():
+        from PIL import ImageEnhance
+        src = Image.open(bg_image_path).convert("RGB")
+        sw, sh = src.size
+        side = min(sw, sh)
+        left, top = (sw - side) // 2, (sh - side) // 2
+        img = src.crop((left, top, left + side, top + side)).resize((S, S), Image.Resampling.LANCZOS)
+        img = ImageEnhance.Brightness(img).enhance(0.55)
+        overlay = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+        od = ImageDraw.Draw(overlay)
+        od.rounded_rectangle([36, 36, S - 36, S - 36], radius=22, fill=(20, 28, 38, 196), outline=(*accent, 235), width=2)
+        od.rounded_rectangle([S // 2 - 30, 68, S // 2 + 30, 74], radius=3, fill=(*accent, 255))
+        img = Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
+        draw = ImageDraw.Draw(img)
+    else:
+        img = Image.new("RGB", (S, S), c1)
+        draw = ImageDraw.Draw(img)
+        for y in range(S):
+            ry = y / S
+            draw.line(
+                [(0, y), (S, y)],
+                fill=(
+                    int(c1[0] + (c2[0] - c1[0]) * ry),
+                    int(c1[1] + (c2[1] - c1[1]) * ry),
+                    int(c1[2] + (c2[2] - c1[2]) * ry),
+                ),
+            )
+        draw.rounded_rectangle([32, 32, S - 32, S - 32], radius=22, outline=accent, width=2)
+        draw.rounded_rectangle([S // 2 - 30, 68, S // 2 + 30, 74], radius=3, fill=accent)
+
+    font_tag = _load_font(FONT_REG_CANDIDATES, 20)
+    font_title = _load_font(FONT_BOLD_CANDIDATES, 38)
+    font_sub = _load_font(FONT_REG_CANDIDATES, 18)
+
+    acc_txt = (account_name or "原创专栏")[:12]
+    ab = draw.textbbox((0, 0), acc_txt, font=font_tag)
+    draw.text(((S - (ab[2] - ab[0])) / 2, 92), acc_txt, fill=accent, font=font_tag)
+
+    lines = _wrap_cjk(title, max_chars_per_line=9, max_lines=3)
+    line_h = 56
+    start_y = 152 + max(0, (190 - len(lines) * line_h) // 2)
+    for idx, ln in enumerate(lines):
+        bb = draw.textbbox((0, 0), ln, font=font_title)
+        draw.text(((S - (bb[2] - bb[0])) / 2, start_y + idx * line_h), ln, fill=(252, 250, 245), font=font_title)
+
+    draw.line([(S // 2 - 80, 382), (S // 2 + 80, 382)], fill=accent, width=1)
+    sub_txt = (subtitle or "次条精选")[:16]
+    sb = draw.textbbox((0, 0), sub_txt, font=font_sub)
+    draw.text(((S - (sb[2] - sb[0])) / 2, 400), sub_txt, fill=accent, font=font_sub)
+
+    img.save(target_path, format="JPEG", quality=93)
     return target_path
 
 

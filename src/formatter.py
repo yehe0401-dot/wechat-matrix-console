@@ -492,19 +492,31 @@ def build_standalone_preview_page(
     wechat_html: str,
     cover_url: str = "",
     theme_key: str = "ocean_blue",
+    article_role: str = "main",
+    author_comments: list[str] | None = None,
+    schedule_slot: str = "",
 ) -> str:
-    """Generate a mobile-first standalone preview page with 900x383 cover safe-zone check & 1-click WeChat copy."""
+    """Generate a mobile-first standalone preview page with cover safe-zone check, 4 author comments & 1-click WeChat copy."""
     safe_title = html.escape(title)
     safe_digest = html.escape(digest)
     safe_acc = html.escape(account_name)
     theme_label = html.escape(THEMES.get(theme_key, THEMES["ocean_blue"])["label"])
     # Make /previews/ image paths relative inside standalone preview HTML so both localhost and GitHub Pages load cleanly
     preview_body_html = re.sub(r'src="/previews/([^"]+)"', r'src="\1"', wechat_html or "")
+    is_sub = (article_role == "sub")
     cover_block = ""
     if cover_url:
-        # Relative path works both on local FastAPI (/previews/...) and GitHub Pages (./...)
         cover_name = cover_url.split("/")[-1]
-        cover_block = f"""
+        if is_sub:
+            cover_block = f"""
+    <div style="margin:0 0 18px 0;">
+      <div style="font-size:11.5px;color:#6b7280;margin-bottom:6px;">次条方封 500×500（1:1）</div>
+      <div style="width:200px;aspect-ratio:1/1;border-radius:12px;overflow:hidden;border:1px solid rgba(15,23,42,0.08);">
+        <img src="{html.escape(cover_name)}" alt="次条方封预览" style="width:100%;height:100%;object-fit:cover;display:block;" />
+      </div>
+    </div>"""
+        else:
+            cover_block = f"""
     <div style="margin:0 0 18px 0;">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:11.5px;color:#6b7280;">
         <span>头条封面 900×383（2.35:1）</span>
@@ -519,6 +531,28 @@ def build_standalone_preview_page(
         </div>
       </div>
     </div>"""
+
+    sub_checklist = ""
+    if is_sub:
+        sub_checklist = """
+    <div style="margin-top:16px;padding:10px 12px;border-radius:10px;background:#fff7ed;border:1px solid #fed7aa;font-size:12px;color:#9a3412;line-height:1.6;">
+      <b>次条核对提醒：</b>所属账号固定动图（待补） · 阅读原文链接（待补）；确认后再存草稿或预约。
+    </div>"""
+
+    comments_block = ""
+    if author_comments:
+        items_li = "".join(
+            f'<div style="padding:8px 10px;background:#fff;border:1px solid rgba(15,23,42,0.07);border-radius:8px;margin-bottom:6px;font-size:12.5px;line-height:1.6;color:#374151;">'
+            f'<span style="color:#6b7280;font-weight:700;margin-right:6px;">作者互动 {i+1}：</span>{html.escape(str(c))}</div>'
+            for i, c in enumerate(author_comments[:4])
+        )
+        comments_block = f"""
+    <div style="margin-top:20px;padding:14px;border-radius:12px;background:#f8fafc;border:1px solid rgba(15,23,42,0.08);">
+      <div style="font-size:12.5px;font-weight:700;color:#111827;margin-bottom:8px;">配套 4 条作者互动评论（仅作者口吻，不冒充读者）</div>
+      {items_li}
+    </div>"""
+
+    slot_badge = f'<span style="color:#b45309;font-weight:600;margin-left:8px;">{html.escape(schedule_slot)}</span>' if schedule_slot else ""
 
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
@@ -544,12 +578,14 @@ def build_standalone_preview_page(
     <h1 style="font-size:21px;line-height:1.42;color:#111827;margin:0 0 10px 0;font-weight:700;letter-spacing:-0.01em;">{safe_title}</h1>
     <div style="font-size:13px;color:#6b7280;margin-bottom:14px;">
       <span style="color:#576b95;font-weight:600;margin-right:8px;">{safe_acc}</span>
-      <span>微信排版预览（未群发）</span>
+      <span>微信排版预览（未群发）</span>{slot_badge}
     </div>
     <div style="background:#f8f9fa;border-radius:8px;padding:10px 12px;font-size:13px;color:#595959;line-height:1.6;margin-bottom:18px;border:1px solid rgba(15,23,42,0.05);">
       摘要：{safe_digest}
     </div>
     <div id="wechatArticleBody">{preview_body_html}</div>
+    {sub_checklist}
+    {comments_block}
   </div>
   <script>
     function copyForWeChat() {{

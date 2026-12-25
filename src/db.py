@@ -184,6 +184,8 @@ def init_db() -> None:
         _ensure_column(conn, "drafts", "title_candidates TEXT NOT NULL DEFAULT '[]'")
         _ensure_column(conn, "drafts", "cover_file TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "drafts", "quality_report TEXT NOT NULL DEFAULT '{}'")
+        _ensure_column(conn, "drafts", "author_comments TEXT NOT NULL DEFAULT '[]'")
+        _ensure_column(conn, "drafts", "schedule_slot TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "hot_topics", "board_rank INTEGER NOT NULL DEFAULT 999")
         _ensure_column(conn, "hot_topics", "is_live INTEGER NOT NULL DEFAULT 1")
 
@@ -225,6 +227,8 @@ def row_to_draft(row: sqlite3.Row) -> dict[str, Any]:
     d["themes"] = _loads(d.get("themes", "[]"), [])
     d["title_candidates"] = _loads(d.get("title_candidates", "[]"), [])
     d["quality_report"] = _loads(d.get("quality_report", "{}"), {})
+    d["author_comments"] = _loads(d.get("author_comments", "[]"), [])
+    d["schedule_slot"] = d.get("schedule_slot") or ""
     d["cover_file"] = d.get("cover_file") or ""
     d["is_dry_run"] = bool(d["is_dry_run"])
     d["is_demo"] = bool(d["is_demo"])
@@ -554,8 +558,9 @@ def create_draft(data: dict[str, Any]) -> dict[str, Any]:
         cur = conn.execute(
             "INSERT INTO drafts(topic_id, account_id, account_name, title, digest, markdown, html_content, "
             "themes, recipe_note, theme_style, article_role, title_candidates, cover_file, quality_report, "
+            "author_comments, schedule_slot, "
             "status, is_dry_run, wechat_media_id, preview_file, error_msg, "
-            "is_demo, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "is_demo, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 data.get("topic_id"), int(data["account_id"]), data["account_name"], data["title"], data.get("digest", ""),
                 data["markdown"], data["html_content"], json.dumps(data.get("themes", []), ensure_ascii=False),
@@ -563,6 +568,8 @@ def create_draft(data: dict[str, Any]) -> dict[str, Any]:
                 json.dumps(data.get("title_candidates", []), ensure_ascii=False),
                 data.get("cover_file", ""),
                 json.dumps(data.get("quality_report", {}), ensure_ascii=False),
+                json.dumps(data.get("author_comments", []), ensure_ascii=False),
+                data.get("schedule_slot", ""),
                 data.get("status", "pending"),
                 1 if data.get("is_dry_run", True) else 0, data.get("wechat_media_id", ""), data.get("preview_file", ""),
                 data.get("error_msg", ""), 1 if data.get("is_demo", False) else 0, ts, ts,
