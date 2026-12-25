@@ -1,5 +1,7 @@
 """Build 1 complete showcase group (Headline 900x383 + Sub 500x500) each for
-潮潮星球 and 研灵同学 strictly following the user's real SOP & WeChat Official Rules."""
+潮潮星球 and 研灵同学 strictly following the user's real SOP & WeChat Official Rules.
+STRICTLY ZERO AI IMAGE GENERATION: all photos are verified free commercial-use real photographs
+(Wikimedia Commons CC0 / CC BY / CC BY-SA) plus local Pillow data comparison cards."""
 from __future__ import annotations
 
 import shutil
@@ -25,8 +27,6 @@ from src.db import (  # noqa: E402
 )
 from src.formatter import build_standalone_preview_page, markdown_to_wechat_html_with_stats  # noqa: E402
 from src.writer import audit_article_quality  # noqa: E402
-
-ARTIFACT_DIR = Path(r"C:\Users\16227\.gemini\antigravity\brain\89987b1c-5f5b-45ee-9c99-a2265144d510")
 
 F_BOLD = lambda sz: ImageFont.truetype("C:/Windows/Fonts/Noto Sans SC Bold (TrueType).otf", sz)
 F_MED = lambda sz: ImageFont.truetype("C:/Windows/Fonts/Noto Sans SC Medium (TrueType).otf", sz)
@@ -162,19 +162,31 @@ def main() -> None:
                     fp.unlink(missing_ok=True)
             delete_draft(int(old["id"]))
 
-    # Copy the 4 generated editorial scene illustrations into data/previews/
-    copies = {
-        "art_chao_xufei.jpg": ARTIFACT_DIR / "art_chao_xufei_jpg_1798220014070.jpg",
-        "art_chao_rail.jpg": ARTIFACT_DIR / "art_chao_rail_jpg_1798220056596.jpg",
-        "art_yanling_grad.jpg": ARTIFACT_DIR / "art_yanling_grad_1798220006628.jpg",
-        "art_yanling_jd.jpg": ARTIFACT_DIR / "art_yanling_jd_1798220053074.jpg",
-    }
-    for dst_name, src_p in copies.items():
-        shutil.copy2(src_p, PREVIEW_DIR / dst_name)
+    # Ensure our verified free commercial real photos are named cleanly & remove old AI / unused candidate images
+    hulunbuir_src = PREVIEW_DIR / "photo_cand_hulunbuir.jpg"
+    xufei_real = PREVIEW_DIR / "photo_chao_xufei_real.jpg"
+    if hulunbuir_src.exists():
+        shutil.copy2(hulunbuir_src, xufei_real)
 
-    # Render 4 bespoke covers (900x383 for Headlines, 500x500 for Secondary articles)
+    for stale in (
+        "art_chao_xufei.jpg",
+        "art_chao_rail.jpg",
+        "art_yanling_grad.jpg",
+        "art_yanling_jd.jpg",
+        "photo_cand_hulunbuir.jpg",
+        "photo_cand_grassland.jpg",
+        "photo_cand_music_festival.jpg",
+        "photo_cand_sunset.jpg",
+        "photo_cand___.jpg",
+        "photo_chao_xufei_concert.jpg",
+        "photo_yanling_grad_lab.jpg",
+        "photo_yanling_grad_campus.jpg",
+    ):
+        (PREVIEW_DIR / stale).unlink(missing_ok=True)
+
+    # Render 4 bespoke covers strictly from verified FREE real photographs (ZERO AI images)
     render_wide_cover(
-        PREVIEW_DIR / "art_chao_xufei.jpg",
+        PREVIEW_DIR / "photo_chao_xufei_real.jpg",
         PREVIEW_DIR / "cover_chao_xufei_900x383.jpg",
         "潮潮星球 · 熟面孔观察",
         ["许飞厉娜大结局", "双向选择不和解", "体面散场有多清醒"],
@@ -187,10 +199,10 @@ def main() -> None:
         target_path=PREVIEW_DIR / "cover_chao_rail_500x500.jpg",
         theme_key="forest_jade",
         subtitle="12月28日全国铁路调图",
-        bg_image_path=PREVIEW_DIR / "art_chao_rail.jpg",
+        bg_image_path=PREVIEW_DIR / "photo_chao_rail_fuxing.jpg",
     )
     render_wide_cover(
-        PREVIEW_DIR / "art_yanling_grad.jpg",
+        PREVIEW_DIR / "photo_yanling_grad_tsinghua.jpg",
         PREVIEW_DIR / "cover_yanling_grad_900x383.jpg",
         "研灵同学 · 考研新政",
         ["硕博培养新方式", "「学位+专项」落地", "多一张企校联颁证"],
@@ -203,7 +215,7 @@ def main() -> None:
         target_path=PREVIEW_DIR / "cover_yanling_jd_500x500.jpg",
         theme_key="slate_tech",
         subtitle="2026年终奖计划速览",
-        bg_image_path=PREVIEW_DIR / "art_yanling_jd.jpg",
+        bg_image_path=PREVIEW_DIR / "photo_yanling_jd_hq.jpg",
     )
 
     # Render 4 razor-sharp 1080px Chinese key-point / data infographics
@@ -390,7 +402,7 @@ def main() -> None:
 
 厉娜也给出了同样的默契：心结松了，但没必要勉强退回二十年前的亲密。
 
-![高原暮色下旧友体面道别示意（AI 辅助绘制）](/previews/art_chao_xufei.jpg)
+![草原暮色风光实拍（免费商用图源：Wikimedia Commons / 大漠1208，CC BY 3.0）](/previews/photo_chao_xufei_real.jpg)
 
 ## 那首没唱出来的歌，和那封写完的信
 
@@ -448,7 +460,7 @@ def main() -> None:
 
 对经常在长三角跑动的人来说，出门串门真的越来越像坐市内地铁。
 
-![冬日晨光中的长三角现代化高铁站台示意（AI 辅助绘制）](/previews/art_chao_rail.jpg)
+![南京南站站房航拍实拍（免费商用图源：Wikimedia Commons / 长安街上的灯，CC BY-SA 4.0）](/previews/photo_chao_rail_nj.jpg)
 
 ## 南京的“跨省半小时”：比早高峰堵车还快
 
@@ -457,6 +469,8 @@ def main() -> None:
 按公开铁路运行统计，从南京南站出发，高铁最快 **16 分钟就能到马鞍山、17 分钟到滁州、29 分钟到芜湖**，加上省内的镇江等方向，半小时内可以顺畅触达 5 座周边城市。
 
 早上从马鞍山、滁州坐车到南京上班，或者周末带孩子去周边吃顿早茶、逛个公园当天往返，时间账算下来比在市区过江堵车还省心。这次调图后，南京南站一方面稳固宁马、宁滁高频衔接，另一方面同步优化沪港方向等跨线动卧列车，短途通勤和长途出行都更从容。
+
+![苏州站夜景实拍（免费商用图源：Wikimedia Commons / Yumeto，CC BY-SA 4.0）](/previews/photo_chao_rail_sz.jpg)
 
 ![12月28日调图后南京、苏州与广州半小时高铁圈对照](/previews/info_chao_rail.jpg)
 
@@ -506,7 +520,7 @@ def main() -> None:
 
 对正在规划升学路线的同学来说，这份试行办法值得认真逐条拆开看。
 
-![高校与行业工程师协同开展项目制科研实践示意（AI 辅助绘制）](/previews/art_yanling_grad.jpg)
+![清华大学老图书馆正门实拍（免费商用图源：Wikimedia Commons，CC0 免署名）](/previews/photo_yanling_grad_tsinghua.jpg)
 
 ## 到底新在哪？抓住 3 个核心变化
 
@@ -560,7 +574,7 @@ def main() -> None:
 
 数字很热闹，但对刚入职场或正准备春招的年轻人来说，真正有价值的不是围观别人的银行卡，而是看懂大厂发钱背后的风向变化。
 
-![冬夜窗边复盘年度成长与职业选择的职场青年示意（AI 辅助绘制）](/previews/art_yanling_jd.jpg)
+![北京京东集团总部1号楼实拍（免费商用图源：Wikimedia Commons / N509FZ，CC BY-SA 4.0）](/previews/photo_yanling_jd_hq.jpg)
 
 ## 规律一：从“普惠高基数”转向“强业绩分化”
 
@@ -578,7 +592,7 @@ def main() -> None:
 
 据[知乎热榜与公开财经报道](https://www.zhihu.com/question/2119751514507964566)，评论区里最清醒的一条过来人建议其实就一句话：入行前三年，选岗位尽量往**能用数据算清业务产出**的核心线上靠，把自己的核心技能绑在公司的主营增长引擎上，平时养成顺手复盘项目成果和量化战绩的习惯，比单靠一层大厂光环抗周期得多。
 
-如果是你选下一份工作，会选底薪稳一点的支持职能岗，还是绩效弹性大、直接扛指标的一线业务岗？也可以顺手算算自己明年的薪资目标，欢迎在评论区聊聊你的真实考量。""",
+如果是你选下一份工作，会选底薪稳一点的支持职能岗，还是绩效弹性大、直接扛业绩指标的一线业务岗？也可以顺手算算自己明年的薪资与成长目标，欢迎在评论区聊聊你的真实考量。""",
         },
     ]
 
@@ -589,7 +603,7 @@ def main() -> None:
             spec["markdown"],
             theme_key=spec["theme_style"],
             account_name=acct["name"],
-            aigc_disclosure=True,
+            aigc_disclosure=False,
         )
         qr = audit_article_quality(
             spec["markdown"],
@@ -609,7 +623,7 @@ def main() -> None:
             "markdown": spec["markdown"],
             "html_content": html_out,
             "themes": spec["themes"],
-            "recipe_note": f"[{spec['schedule_slot']}] SOP实测样稿｜700–950字短句开场｜含封面+场景插画+1080px信息图+4条作者互动评论",
+            "recipe_note": f"[{spec['schedule_slot']}] SOP实测样稿｜免版权免费实拍图（零AI生图）+ 1080px数据图 + 4条作者互动评论",
             "theme_style": spec["theme_style"],
             "article_role": spec["article_role"],
             "title_candidates": spec["title_candidates"],
