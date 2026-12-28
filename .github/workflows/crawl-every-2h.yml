@@ -1,0 +1,23 @@
+name: Auto Crawl Every 2 Hours
+
+on:
+  schedule:
+    # Runs every 2 hours (00:00, 02:00, 04:00, ..., 22:00 UTC+8 / UTC)
+    - cron: "0 */2 * * *"
+  workflow_dispatch:
+
+jobs:
+  trigger-cloud-run-crawl:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Cloud Run 12-channel hot topics fetch
+        run: |
+          echo "Triggering https://wechat-matrix-studio.cloud.run/api/topics/fetch-and-analyze ..."
+          HTTP_CODE=$(curl -sS -m 120 -X POST \
+            -o /tmp/crawl_resp.json \
+            -w "%{http_code}" \
+            "https://wechat-matrix-studio.cloud.run/api/topics/fetch-and-analyze")
+          echo "HTTP_CODE=$HTTP_CODE"
+          head -c 500 /tmp/crawl_resp.json || true
+          echo ""
+          test "$HTTP_CODE" -eq 200

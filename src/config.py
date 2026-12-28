@@ -99,7 +99,7 @@ def is_scheduler_enabled() -> bool:
 
 def get_fetch_cron_hours() -> str:
     reload_env()
-    return os.getenv("FETCH_CRON_HOURS", "8,12,18").strip() or "8,12,18"
+    return os.getenv("FETCH_CRON_HOURS", "0,2,4,6,8,10,12,14,16,18,20,22").strip() or "0,2,4,6,8,10,12,14,16,18,20,22"
 
 
 def get_host_port() -> tuple[str, int]:

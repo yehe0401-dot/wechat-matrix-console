@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from collections import Counter
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -84,13 +84,55 @@ from src.wechat_draft import (
 from src.writer import audit_article_quality, run_agy_stream_prompt
 
 scheduler = AsyncIOScheduler()
+BJ_TZ = timezone(timedelta(hours=8))
+_fetch_lock = asyncio.Lock()
+_fetch_running = False
+AUTO_STALE_SECONDS = 2 * 3600
+
+
+def _now_bj() -> datetime:
+    return datetime.now(BJ_TZ)
+
+
+def _next_2h_slot_bj() -> str:
+    now = _now_bj()
+    next_hour = ((now.hour // 2) + 1) * 2
+    if next_hour >= 24:
+        nxt = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    else:
+        nxt = now.replace(hour=next_hour, minute=0, second=0, microsecond=0)
+    return nxt.strftime("%Y-%m-%d %H:%M:%S")
 
 
 async def scheduled_fetch_and_analyze_job() -> None:
-    res = await fetch_all_hot_topics()
-    insert_raw_topics(res.get("items", []))
-    await asyncio.to_thread(analyze_pending_topics)
-    set_cache("last_fetch_at", datetime.now().strftime("%Y-%m-%d %H:%M:%S"), 30 * 86400)
+    global _fetch_running
+    if _fetch_lock.locked():
+        return
+    async with _fetch_lock:
+        _fetch_running = True
+        try:
+            res = await fetch_all_hot_topics()
+            insert_raw_topics(res.get("items", []))
+            await asyncio.to_thread(analyze_pending_topics)
+            set_cache("last_fetch_at", _now_bj().strftime("%Y-%m-%d %H:%M:%S"), 30 * 86400)
+        finally:
+            _fetch_running = False
+
+
+def _trigger_if_stale_2h() -> None:
+    """On serverless/Cloud Run where in-process cron may sleep, auto-refresh if data is older than 2 hours."""
+    if _fetch_running or _fetch_lock.locked():
+        return
+    last_s = (get_cache("last_fetch_at") or "").strip()
+    is_stale = True
+    if last_s:
+        try:
+            last_dt = datetime.strptime(last_s[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=BJ_TZ)
+            is_stale = (_now_bj() - last_dt).total_seconds() >= AUTO_STALE_SECONDS
+        except ValueError:
+            is_stale = True
+    if is_stale:
+        asyncio.create_task(scheduled_fetch_and_analyze_job())
 
 
 def _apply_scheduler_config() -> None:
@@ -101,7 +143,7 @@ def _apply_scheduler_config() -> None:
             scheduler.start()
         scheduler.add_job(
             scheduled_fetch_and_analyze_job,
-            CronTrigger(hour=hours, minute=0),
+            CronTrigger(hour=hours, minute=0, timezone=BJ_TZ),
             id="daily_hot_fetch",
             replace_existing=True,
         )
@@ -111,12 +153,11 @@ def _apply_scheduler_config() -> None:
 
 
 def _get_next_auto_fetch_at() -> str:
-    if not is_scheduler_enabled():
-        return ""
-    job = scheduler.get_job("daily_hot_fetch") if scheduler.running else None
-    if job and job.next_run_time:
-        return job.next_run_time.strftime("%Y-%m-%d %H:%M:%S")
-    return ""
+    if is_scheduler_enabled():
+        job = scheduler.get_job("daily_hot_fetch") if scheduler.running else None
+        if job and job.next_run_time:
+            return job.next_run_time.astimezone(BJ_TZ).strftime("%Y-%m-%d %H:%M:%S")
+    return _next_2h_slot_bj()
 
 
 @asynccontextmanager
@@ -137,7 +178,7 @@ async def lifespan(app: FastAPI):
         hours = get_fetch_cron_hours()
         scheduler.add_job(
             scheduled_fetch_and_analyze_job,
-            CronTrigger(hour=hours, minute=0),
+            CronTrigger(hour=hours, minute=0, timezone=BJ_TZ),
             id="daily_hot_fetch",
             replace_existing=True,
         )
@@ -248,6 +289,7 @@ async def serve_console():
 
 @app.get("/api/system/status")
 async def api_system_status() -> dict[str, Any]:
+    _trigger_if_stale_2h()
     agy_path = get_agy_path()
     return {
         "dry_run": is_dry_run(),
@@ -336,6 +378,7 @@ async def api_list_topics(
     min_weight: int = Query(0, ge=0, le=100),
     limit: int = Query(220, ge=1, le=400),
 ) -> dict[str, Any]:
+    _trigger_if_stale_2h()
     all_unfiltered = list_topics(limit=400)
     basket_counts = Counter(x.get("category_basket", "社会民生") for x in all_unfiltered)
     channel_counts = Counter(x.get("source_name", "热榜") for x in all_unfiltered)
@@ -363,7 +406,7 @@ async def api_fetch_and_analyze() -> dict[str, Any]:
     raw_items = fetched.get("items", [])
     inserted_ids = insert_raw_topics(raw_items)
     analysis_res = await asyncio.to_thread(analyze_pending_topics)
-    set_cache("last_fetch_at", datetime.now().strftime("%Y-%m-%d %H:%M:%S"), 30 * 86400)
+    set_cache("last_fetch_at", _now_bj().strftime("%Y-%m-%d %H:%M:%S"), 30 * 86400)
     return {
         "fetched_raw": len(raw_items),
         "inserted_new": len(inserted_ids),
@@ -391,7 +434,7 @@ async def api_manual_import_topics(body: ManualTopicsIn) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="请输入至少一条标题")
     inserted_ids = insert_raw_topics(raw_items)
     analysis_res = await asyncio.to_thread(analyze_pending_topics)
-    set_cache("last_fetch_at", datetime.now().strftime("%Y-%m-%d %H:%M:%S"), 30 * 86400)
+    set_cache("last_fetch_at", _now_bj().strftime("%Y-%m-%d %H:%M:%S"), 30 * 86400)
     return {
         "inserted_new": len(inserted_ids),
         "analyzed_count": analysis_res.get("analyzed_count", 0),

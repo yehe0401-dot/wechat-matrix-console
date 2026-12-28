@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
+try:
+    import sqlite3
+except ImportError:  # Cloud Run minimal Python base image fallback
+    import pysqlite3 as sqlite3  # type: ignore[no-redef]
 import time
 from datetime import datetime, timedelta
 from typing import Any
