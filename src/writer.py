@@ -369,14 +369,22 @@ def cook_dish_for_window(
 
     bench_block = ""
     if benchmark_article:
-        skel = benchmark_article.get("structure_skeleton") or []
-        skel_str = " → ".join(skel) if isinstance(skel, list) else str(skel)
-        bench_block = (
-            "\n\n【对标爆文结构仿写参考（仅借鉴以下结构节奏与钩子写法，内容100%用本次新热点重写，确保原创）】\n"
-            f"- 标题公式：{benchmark_article.get('title_formula') or '反差陈述'}\n"
-            f"- 开头钩子思路：{benchmark_article.get('opening_hook') or '直给具体冲突或数字现场'}\n"
-            f"- 段落推进骨架：{skel_str or '现场切入 → 拆解账目与底层原因 → 正反声音 → 落地建议'}"
-        )
+        full_instr = (benchmark_article.get("content") or "").strip()
+        if full_instr:
+            bench_block = (
+                f"\n\n【主笔自定义写作指令：《{benchmark_article.get('name') or benchmark_article.get('title') or '自定义指令'}》（最高优先级，请严格按以下完整要求执行）】\n"
+                f"{full_instr}\n"
+                "【重要提醒：以上为完整写作规范，请基于本次选定的真实热点素材 100% 原创写作，严禁照抄指令中的旧示例案例。】"
+            )
+        else:
+            skel = benchmark_article.get("structure_skeleton") or []
+            skel_str = " → ".join(skel) if isinstance(skel, list) else str(skel)
+            bench_block = (
+                "\n\n【对标爆文结构仿写参考（仅借鉴以下结构节奏与钩子写法，内容100%用本次新热点重写，确保原创）】\n"
+                f"- 标题公式：{benchmark_article.get('title_formula') or '反差陈述'}\n"
+                f"- 开头钩子思路：{benchmark_article.get('opening_hook') or '直给具体冲突或数字现场'}\n"
+                f"- 段落推进骨架：{skel_str or '现场切入 → 拆解账目与底层原因 → 正反声音 → 落地建议'}"
+            )
 
     today_str = datetime.now().strftime("%Y-%m-%d")
     any_live = any(t.get("is_live", True) is not False for t in topics)

@@ -13,7 +13,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR))
 
 from src.analytics import get_analytics_dashboard, get_api_monitor_dashboard  # noqa: E402
-from src.benchmark import get_benchmark_dashboard  # noqa: E402
+from src.benchmark import get_benchmark_dashboard, list_writing_instructions  # noqa: E402
 from src.config import PREVIEW_DIR, STATIC_DIR  # noqa: E402
 from src.db import (  # noqa: E402
     INGREDIENT_BASKETS,
@@ -127,6 +127,8 @@ def main() -> None:
 
     write_json(DOCS_DIR / "data" / "analytics.json", get_analytics_dashboard(days=30))
     write_json(DOCS_DIR / "data" / "benchmark.json", get_benchmark_dashboard())
+    insts = list_writing_instructions()
+    write_json(DOCS_DIR / "data" / "skeletons.json", {"items": insts, "total": len(insts)})
     write_json(DOCS_DIR / "data" / "monitor.json", get_api_monitor_dashboard(limit=60))
 
     # Sanity check: ensure no secrets leaked into docs/

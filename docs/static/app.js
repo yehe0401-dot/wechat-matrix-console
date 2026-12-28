@@ -286,8 +286,8 @@ async function ensureBenchmarkArticlesLoaded(force = false) {
   try {
     let items = [];
     if (window.STATIC_SNAPSHOT_MODE) {
-      const data = await api('/api/benchmark/dashboard');
-      items = data.articles || [];
+      const data = await api('/api/benchmark/skeletons');
+      items = data.items || [];
     } else {
       const data = await api('/api/benchmark/skeletons');
       items = data.items || [];
@@ -308,7 +308,7 @@ const TAB_TITLES = {
   benchmark: '对标复盘',
   accounts: '旗下公众号',
   apimonitor: 'API 监控',
-  skeletons: '爆文骨架库',
+  skeletons: '写作指令库',
 };
 
 function syncMobileHeader() {
@@ -403,6 +403,7 @@ async function api(url, opts = {}) {
       '/api/drafts': './data/drafts.json',
       '/api/analytics/dashboard': './data/analytics.json',
       '/api/benchmark/dashboard': './data/benchmark.json',
+      '/api/benchmark/skeletons': './data/skeletons.json',
       '/api/wechat-api/monitor': './data/monitor.json',
     };
     const staticFile = map[p];
@@ -1360,31 +1361,28 @@ async function openDispatchModal(topicIds, preselectBenchId = '') {
   const skelCardsHtml = [
     `<div class="skel-opt ${!selId ? 'selected' : ''}" data-skel-id="" onclick="selectDispatchSkeleton('')">
       <div class="skel-opt-top">
-        <div class="skel-opt-title">不借对标骨架（按本号人设与 SOP 自由创作）</div>
+        <div class="skel-opt-title">不套用自定义指令（按所选公众号默认人设创作）</div>
         <span class="tag">默认</span>
       </div>
     </div>`,
-    ...benchList.slice(0, 30).map(ar => {
+    ...benchList.map(ar => {
       const idStr = String(ar.id);
       const isSel = selId === idStr;
-      const steps = safeJson(ar.structure_skeleton, []);
+      const name = ar.name || ar.title || '未命名指令';
+      const content = String(ar.content || '');
+      const charCnt = ar.char_count || content.length;
+      const preview = ar.preview || content.slice(0, 160);
       return `
         <div class="skel-opt ${isSel ? 'selected' : ''}" data-skel-id="${idStr}" onclick="selectDispatchSkeleton('${idStr}')">
           <div class="skel-opt-top">
             <div style="min-width:0">
-              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:2px">
-                <span class="tag ${ar.is_demo ? '' : 'tag-blue'}">${esc(ar.bm_account_name || '自定义骨架')}</span>
-                ${ar.is_demo ? '<span style="font-size:10.5px;color:var(--text-3)">内置示例</span>' : '<span style="font-size:10.5px;color:var(--green);font-weight:600">自有模板</span>'}
-              </div>
-              <div class="skel-opt-title">${esc(ar.title || '')}</div>
+              <div class="skel-opt-title">${esc(name)}</div>
+              <div style="font-size:11px;color:var(--text-3);margin-top:2px">全文 ${charCnt} 字 · 选中后整篇写作指令直接生效</div>
             </div>
-            <button type="button" class="btn btn-xs btn-soft" style="flex-shrink:0" onclick="event.stopPropagation();openSkeletonEditorModal(${ar.id}, true)">编辑</button>
+            <button type="button" class="btn btn-xs btn-soft" style="flex-shrink:0" onclick="event.stopPropagation();openSkeletonEditorModal(${ar.id}, true)">修改</button>
           </div>
-          ${ar.title_formula ? `<div class="skel-opt-formula">标题公式：${esc(ar.title_formula)}</div>` : ''}
-          <div class="skel-opt-preview" style="display:${isSel ? 'block' : 'none'}">
-            ${ar.opening_hook ? `<div><b>开头钩子：</b>${esc(ar.opening_hook)}</div>` : ''}
-            ${Array.isArray(steps) && steps.length ? `<div style="margin-top:4px"><b>推进骨架：</b><br>${steps.map(s => esc(s)).join('<br>')}</div>` : ''}
-          </div>
+          <div class="skel-opt-preview" style="display:${isSel ? 'block' : 'none'};white-space:pre-wrap;max-height:140px;overflow-y:auto">${esc(content.slice(0, 420))}${content.length > 420 ? '…' : ''}</div>
+          ${!isSel && preview ? `<div style="font-size:11.5px;color:var(--text-3);margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(preview)}</div>` : ''}
         </div>
       `;
     }),
@@ -1412,10 +1410,10 @@ async function openDispatchModal(topicIds, preselectBenchId = '') {
       </label>
       <div>
         <div class="skel-picker-head">
-          <div style="font-size:12.5px;font-weight:700">借对标爆文骨架仿写（可选 · 点选查看钩子与步骤，100% 用新热点重写）</div>
+          <div style="font-size:12.5px;font-weight:700">选择我的写作指令（全文生效 · 可随时录入/修改）</div>
           <div style="display:flex;gap:6px">
-            <button type="button" class="btn btn-xs btn-primary" onclick="openSkeletonEditorModal(null, true)">+ 录入新骨架</button>
-            <button type="button" class="btn btn-xs btn-soft" onclick="closeModal();switchTab('skeletons')">管理骨架库 ↗</button>
+            <button type="button" class="btn btn-xs btn-primary" onclick="openSkeletonEditorModal(null, true)">+ 录入新指令</button>
+            <button type="button" class="btn btn-xs btn-soft" onclick="closeModal();switchTab('skeletons')">管理指令库 ↗</button>
           </div>
         </div>
         <input type="hidden" id="dispatchBenchmarkId" value="${esc(selId)}">
@@ -1438,7 +1436,7 @@ async function openDispatchModal(topicIds, preselectBenchId = '') {
 
 async function loadSkeletons() {
   const box = document.getElementById('skeletonsContainer');
-  if (box) box.innerHTML = '<div class="empty-state">正在加载爆文骨架库…</div>';
+  if (box) box.innerHTML = '<div class="empty-state">正在加载写作指令库…</div>';
   const items = await ensureBenchmarkArticlesLoaded(true);
   renderSkeletons(items);
 }
@@ -1448,33 +1446,35 @@ function renderSkeletons(items) {
   if (!box) return;
   const list = items || STATE.benchmarkArticles || [];
   if (!list.length) {
-    box.innerHTML = '<div class="panel empty-state">还没有录入任何爆文骨架模板，点击右上角「+ 录入新骨架」即可添加你的专属写作结构。</div>';
+    box.innerHTML = '<div class="panel empty-state">还没有录入写作指令，点击右上角「+ 录入新写作指令」直接整篇粘贴即可。</div>';
     return;
   }
   box.innerHTML = `<div class="skel-grid">${list.map(ar => {
-    const steps = safeJson(ar.structure_skeleton, []);
-    const themes = safeJson(ar.themes, []);
+    const name = ar.name || ar.title || '未命名写作指令';
+    const content = String(ar.content || '');
+    const charCnt = ar.char_count || content.length;
+    const preview = content.slice(0, 260);
     return `
       <article class="skel-card">
         <div class="skel-card-head">
           <div style="min-width:0">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-              <span class="tag ${ar.is_demo ? '' : 'tag-blue'}">${esc(ar.bm_account_name || '自定义骨架')}</span>
-              ${ar.is_demo ? '<span class="sub-outlet">内置示例</span>' : '<span class="tag tag-green">自有模板</span>'}
-              ${themes.slice(0, 3).map(t => `<span class="tag">#${esc(t)}</span>`).join('')}
+              <span class="tag tag-blue">指令 #${ar.id}</span>
+              <span class="tag tag-green">全文 ${charCnt} 字</span>
+              ${ar.updated_at ? `<span style="font-size:11px;color:var(--text-3)">更新于 ${esc(String(ar.updated_at).slice(0, 16))}</span>` : ''}
             </div>
-            <div class="skel-card-title">${esc(ar.title || '')}</div>
+            <div class="skel-card-title">${esc(name)}</div>
           </div>
         </div>
-        ${ar.title_formula ? `<div class="skel-formula-box">标题公式：${esc(ar.title_formula)}</div>` : ''}
-        ${ar.opening_hook ? `<div><div class="skel-block-label">开头钩子（前 3 段留人写法）</div><div class="skel-hook-text">${esc(ar.opening_hook)}</div></div>` : ''}
-        ${Array.isArray(steps) && steps.length ? `<div><div class="skel-block-label">行文推进骨架</div><ul class="skel-steps">${steps.map(s => `<li>${esc(s)}</li>`).join('')}</ul></div>` : ''}
-        ${ar.winning_reason ? `<div><div class="skel-block-label">适用场景 / 爆款拆解备注</div><div class="skel-hook-text">${esc(ar.winning_reason)}</div></div>` : ''}
+        <div style="padding:10px 12px;border-radius:10px;background:var(--surface-soft);border:1px solid var(--line);font-size:12.5px;color:var(--text-2);line-height:1.6;white-space:pre-wrap">${esc(preview)}${content.length > 260 ? '…' : ''}</div>
+        <details style="font-size:12px">
+          <summary style="cursor:pointer;color:var(--accent);font-weight:600;user-select:none">展开查看完整指令全文（${charCnt} 字）</summary>
+          <pre style="margin:8px 0 0;padding:12px;border-radius:10px;background:#0f172a;color:#e2e8f0;font-size:12px;line-height:1.65;white-space:pre-wrap;word-break:break-word;max-height:380px;overflow-y:auto;font-family:inherit">${esc(content)}</pre>
+        </details>
         <div class="skel-card-foot">
-          <span style="font-size:11.5px;color:var(--text-3)">编号 #${ar.id} · 派号创作时可直接点选套用</span>
+          <span style="font-size:11.5px;color:var(--text-3)">派号创作时选中即整篇注入</span>
           <div style="display:flex;gap:6px">
-            <button class="btn btn-xs btn-soft" onclick="openSkeletonEditorModal(${ar.id}, false)">编辑</button>
-            <button class="btn btn-xs btn-soft" onclick="duplicateSkeleton(${ar.id})">复制新建</button>
+            <button class="btn btn-xs btn-primary" onclick="openSkeletonEditorModal(${ar.id}, false)">编辑全文</button>
             <button class="btn btn-xs btn-soft" style="color:var(--red)" onclick="deleteSkeletonItem(${ar.id})">删除</button>
           </div>
         </div>
@@ -1485,32 +1485,13 @@ function renderSkeletons(items) {
 
 function openSkeletonEditorModal(id, returnToDispatch = false) {
   const existing = id ? (STATE.benchmarkArticles || []).find(x => x.id === id) : null;
-  const stepsStr = existing ? safeJson(existing.structure_skeleton, []).join('\n') : '';
-  const themesStr = existing ? safeJson(existing.themes, []).join('，') : '';
-  openModal(existing ? `编辑爆文骨架 #${existing.id}` : '录入新爆文骨架模板', `
-    <div style="display:flex;flex-direction:column;gap:11px">
-      <div class="grid-2" style="gap:10px">
-        <label style="font-size:12.5px;font-weight:700">来源 / 分类名称
-          <input id="skelAccount" class="input" style="margin-top:4px" value="${esc(existing?.bm_account_name || '')}" placeholder="如：早间深度资讯 / 潮潮星球常用 / 晚点风格">
-        </label>
-        <label style="font-size:12.5px;font-weight:700">适用标签（逗号分隔，可选）
-          <input id="skelThemes" class="input" style="margin-top:4px" value="${esc(themesStr)}" placeholder="如：早间资讯, AI产业, 商业深挖">
-        </label>
-      </div>
-      <label style="font-size:12.5px;font-weight:700">模板名称 / 对标爆文示例标题 *
-        <input id="skelTitle" class="input" style="margin-top:4px" value="${esc(existing?.title || '')}" placeholder="如：今天早间 3 条看似不相关的快讯，背后藏着同一个信号">
+  openModal(existing ? `编辑写作指令 #${existing.id}` : '录入新写作指令（直接整篇粘贴）', `
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <label style="font-size:13px;font-weight:700">指令名称（简短好认即可，留空自动取首行）
+        <input id="skelName" class="input" style="margin-top:5px" value="${esc(existing?.name || existing?.title || '')}" placeholder="如：海外硬核科技爆款 V3.0 / 娱乐爆姐直给陈述双图文">
       </label>
-      <label style="font-size:12.5px;font-weight:700">标题公式（会在派号弹窗里高亮展示）
-        <input id="skelFormula" class="input" style="margin-top:4px" value="${esc(existing?.title_formula || '')}" placeholder="如：【时间节点+具体事件】+【核心反差/数据】+【对普通人/行业的真实影响】">
-      </label>
-      <label style="font-size:12.5px;font-weight:700">开头钩子写法（前 3 段怎么留住读者）
-        <textarea id="skelHook" class="textarea" rows="2" style="margin-top:4px" placeholder="如：开头先用 4–6 行短句把今早最炸的数据和人物交底，不铺垫、不喊口号…">${esc(existing?.opening_hook || '')}</textarea>
-      </label>
-      <label style="font-size:12.5px;font-weight:700">行文推进骨架（每行 1 步，建议 3–4 步）
-        <textarea id="skelSteps" class="textarea" rows="4" style="margin-top:4px" placeholder="1. 核心事件与关键数字拆解&#10;2. 横向对比行业/对手的真实账本&#10;3. 落到普通人或从业者的下一步建议">${esc(stepsStr)}</textarea>
-      </label>
-      <label style="font-size:12.5px;font-weight:700">适用场景 / 写作提醒（可选）
-        <textarea id="skelReason" class="textarea" rows="2" style="margin-top:4px" placeholder="如：适合早间 8:00 跨源深度合写，保持去 AI 味、零年龄标签…">${esc(existing?.winning_reason || '')}</textarea>
+      <label style="font-size:13px;font-weight:700">完整写作指令正文 *（直接整篇复制粘贴进来）
+        <textarea id="skelContent" class="textarea" rows="16" style="margin-top:5px;font-size:12.5px;line-height:1.65" placeholder="直接整篇粘贴你的写作指令、格式规范、禁用词、配图要求等完整内容…">${esc(existing?.content || '')}</textarea>
       </label>
     </div>
   `, `
@@ -1519,43 +1500,19 @@ function openSkeletonEditorModal(id, returnToDispatch = false) {
   `);
 }
 
-function duplicateSkeleton(id) {
-  const src = (STATE.benchmarkArticles || []).find(x => x.id === id);
-  if (!src) return;
-  openSkeletonEditorModal(null, false);
-  setTimeout(() => {
-    const setVal = (eid, v) => { const el = document.getElementById(eid); if (el) el.value = v || ''; };
-    setVal('skelAccount', src.bm_account_name || '自定义骨架');
-    setVal('skelThemes', safeJson(src.themes, []).join('，'));
-    setVal('skelTitle', (src.title || '') + '（副本）');
-    setVal('skelFormula', src.title_formula || '');
-    setVal('skelHook', src.opening_hook || '');
-    setVal('skelSteps', safeJson(src.structure_skeleton, []).join('\n'));
-    setVal('skelReason', src.winning_reason || '');
-  }, 20);
-}
-
 async function saveSkeletonForm(id, returnToDispatch = false) {
-  const title = (document.getElementById('skelTitle')?.value || '').trim();
-  if (!title) return showToast('请填写模板名称或示例标题');
-  const payload = {
-    bm_account_name: (document.getElementById('skelAccount')?.value || '').trim() || '自定义骨架',
-    title,
-    title_formula: (document.getElementById('skelFormula')?.value || '').trim(),
-    opening_hook: (document.getElementById('skelHook')?.value || '').trim(),
-    structure_skeleton: (document.getElementById('skelSteps')?.value || '').trim(),
-    winning_reason: (document.getElementById('skelReason')?.value || '').trim(),
-    themes: (document.getElementById('skelThemes')?.value || '').trim(),
-  };
+  const content = (document.getElementById('skelContent')?.value || '').trim();
+  if (!content) return showToast('请粘贴写作指令内容');
+  const name = (document.getElementById('skelName')?.value || '').trim();
   try {
     const saved = await api(id ? `/api/benchmark/skeletons/${id}` : '/api/benchmark/skeletons', {
       method: id ? 'PUT' : 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ name, content }),
     });
     await ensureBenchmarkArticlesLoaded(true);
     if (STATE.tab === 'skeletons') renderSkeletons(STATE.benchmarkArticles);
-    showToast(id ? '爆文骨架已更新' : '新爆文骨架已录入');
+    showToast(id ? '写作指令已保存更新' : '新写作指令已录入');
     if (returnToDispatch && _dispatchReturnTopicIds) {
       openDispatchModal(_dispatchReturnTopicIds, saved.id);
     } else {
@@ -1567,12 +1524,12 @@ async function saveSkeletonForm(id, returnToDispatch = false) {
 }
 
 async function deleteSkeletonItem(id) {
-  if (!confirm('确认删除这条爆文骨架模板吗？')) return;
+  if (!confirm('确认删除这条写作指令吗？')) return;
   try {
     await api(`/api/benchmark/skeletons/${id}`, { method: 'DELETE' });
     await ensureBenchmarkArticlesLoaded(true);
     renderSkeletons(STATE.benchmarkArticles);
-    showToast('已删除骨架模板');
+    showToast('已删除写作指令');
   } catch (e) {
     showToast('删除失败：' + e.message);
   }

@@ -73,8 +73,24 @@ def init_benchmark_tables() -> None:
                 is_demo INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS writing_instructions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
             """
         )
+        cnt_wi = conn.execute("SELECT COUNT(1) FROM writing_instructions").fetchone()[0]
+        if cnt_wi == 0:
+            from src.default_instructions import DEFAULT_WRITING_INSTRUCTIONS
+            ts = now_str()
+            for name, content in DEFAULT_WRITING_INSTRUCTIONS:
+                conn.execute(
+                    "INSERT INTO writing_instructions(name, content, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                    (name, content, ts, ts),
+                )
 
 
 def seed_benchmark_demo(force: bool = False) -> None:
@@ -581,6 +597,72 @@ def create_or_update_skeleton(payload: dict[str, Any], skeleton_id: int | None =
             target_id = int(cur.lastrowid)
         row = conn.execute("SELECT * FROM benchmark_articles WHERE id = ?", (target_id,)).fetchone()
     return _row_to_bm_article(row)
+
+
+def _row_to_instruction(r: Any) -> dict[str, Any]:
+    d = dict(r)
+    txt = str(d.get("content") or "")
+    lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
+    preview = " ".join(lines[:4])[:180]
+    d["char_count"] = len(txt)
+    d["preview"] = preview
+    # Keep title alias for seamless writer/UI compatibility
+    d["title"] = d.get("name") or ""
+    return d
+
+
+def list_writing_instructions() -> list[dict[str, Any]]:
+    init_benchmark_tables()
+    with get_conn() as conn:
+        rows = conn.execute("SELECT * FROM writing_instructions ORDER BY id ASC").fetchall()
+    return [_row_to_instruction(r) for r in rows]
+
+
+def get_writing_instruction(instruction_id: int) -> dict[str, Any] | None:
+    init_benchmark_tables()
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM writing_instructions WHERE id = ?", (instruction_id,)).fetchone()
+    return _row_to_instruction(row) if row else None
+
+
+def create_or_update_writing_instruction(
+    name: str,
+    content: str,
+    instruction_id: int | None = None,
+) -> dict[str, Any]:
+    init_benchmark_tables()
+    clean_content = (content or "").strip()
+    if not clean_content:
+        raise ValueError("写作指令内容不能为空")
+    clean_name = (name or "").strip()
+    if not clean_name:
+        first_ln = next((ln.lstrip("# ").strip() for ln in clean_content.splitlines() if ln.strip()), "自定义写作指令")
+        clean_name = first_ln[:40]
+    ts = now_str()
+    with get_conn() as conn:
+        if instruction_id is not None:
+            exists = conn.execute("SELECT id FROM writing_instructions WHERE id = ?", (instruction_id,)).fetchone()
+            if not exists:
+                raise ValueError(f"写作指令 #{instruction_id} 不存在")
+            conn.execute(
+                "UPDATE writing_instructions SET name = ?, content = ?, updated_at = ? WHERE id = ?",
+                (clean_name, clean_content, ts, instruction_id),
+            )
+            tid = instruction_id
+        else:
+            cur = conn.execute(
+                "INSERT INTO writing_instructions(name, content, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                (clean_name, clean_content, ts, ts),
+            )
+            tid = int(cur.lastrowid)
+        row = conn.execute("SELECT * FROM writing_instructions WHERE id = ?", (tid,)).fetchone()
+    return _row_to_instruction(row)
+
+
+def delete_writing_instruction(instruction_id: int) -> None:
+    init_benchmark_tables()
+    with get_conn() as conn:
+        conn.execute("DELETE FROM writing_instructions WHERE id = ?", (instruction_id,))
 
 
 def delete_skeleton(skeleton_id: int) -> None:

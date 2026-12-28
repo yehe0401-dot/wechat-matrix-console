@@ -27,11 +27,15 @@ from src.analytics import (
 from src.analyzer import analyze_pending_topics
 from src.benchmark import (
     create_or_update_skeleton,
+    create_or_update_writing_instruction,
     delete_skeleton,
+    delete_writing_instruction,
     get_benchmark_dashboard,
+    get_writing_instruction,
     import_benchmark_file,
     init_benchmark_tables,
     list_skeletons,
+    list_writing_instructions,
     parse_and_teardown_wechat_url,
     seed_benchmark_demo,
 )
@@ -230,6 +234,11 @@ class CookOrderIn(BaseModel):
 class BenchmarkUrlIn(BaseModel):
     url: str
     fallback_account: str = ""
+
+
+class WritingInstructionIn(BaseModel):
+    name: str = ""
+    content: str
 
 
 class SkeletonIn(BaseModel):
@@ -461,11 +470,13 @@ async def api_cook_order(body: CookOrderIn) -> dict[str, Any]:
     try:
         bench_art = None
         if body.benchmark_article_id:
-            dash = get_benchmark_dashboard()
-            for ar in dash.get("articles", []):
-                if int(ar.get("id") or 0) == int(body.benchmark_article_id):
-                    bench_art = ar
-                    break
+            bench_art = get_writing_instruction(int(body.benchmark_article_id))
+            if not bench_art:
+                dash = get_benchmark_dashboard()
+                for ar in dash.get("articles", []):
+                    if int(ar.get("id") or 0) == int(body.benchmark_article_id):
+                        bench_art = ar
+                        break
         return await asyncio.to_thread(
             cook_and_dispatch_order,
             body.topic_ids,
@@ -689,29 +700,29 @@ async def api_benchmark_dashboard(account_name: str = Query("")) -> dict[str, An
 
 @app.get("/api/benchmark/skeletons")
 async def api_list_skeletons() -> dict[str, Any]:
-    items = list_skeletons()
+    items = list_writing_instructions()
     return {"items": items, "total": len(items)}
 
 
 @app.post("/api/benchmark/skeletons")
-async def api_create_skeleton(body: SkeletonIn) -> dict[str, Any]:
+async def api_create_skeleton(body: WritingInstructionIn) -> dict[str, Any]:
     try:
-        return create_or_update_skeleton(body.model_dump(), skeleton_id=None)
+        return create_or_update_writing_instruction(body.name, body.content, instruction_id=None)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.put("/api/benchmark/skeletons/{skeleton_id}")
-async def api_update_skeleton(skeleton_id: int, body: SkeletonIn) -> dict[str, Any]:
+async def api_update_skeleton(skeleton_id: int, body: WritingInstructionIn) -> dict[str, Any]:
     try:
-        return create_or_update_skeleton(body.model_dump(), skeleton_id=skeleton_id)
+        return create_or_update_writing_instruction(body.name, body.content, instruction_id=skeleton_id)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.delete("/api/benchmark/skeletons/{skeleton_id}")
 async def api_delete_skeleton(skeleton_id: int) -> dict[str, Any]:
-    delete_skeleton(skeleton_id)
+    delete_writing_instruction(skeleton_id)
     return {"ok": True}
 
 
