@@ -45,6 +45,22 @@ IMG_UA = (
 )
 
 
+def _smart_img_headers(url: str) -> dict[str, str]:
+    hdrs = {"User-Agent": IMG_UA, "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"}
+    low = (url or "").lower()
+    if "sinaimg.cn" in low or "weibo." in low:
+        hdrs["Referer"] = "https://weibo.com/"
+    elif "qpic.cn" in low or "weixin.qq.com" in low:
+        hdrs["Referer"] = "https://mp.weixin.qq.com/"
+    elif "zhimg.com" in low:
+        hdrs["Referer"] = "https://www.zhihu.com/"
+    elif "hdslb.com" in low:
+        hdrs["Referer"] = "https://www.bilibili.com/"
+    elif "byteimg.com" in low or "toutiao" in low:
+        hdrs["Referer"] = "https://www.toutiao.com/"
+    return hdrs
+
+
 def _download_image_to_previews(url: str, prefix: str = "ext") -> str:
     """Download an external real image URL into PREVIEW_DIR as clean JPEG; return `/previews/<name>` or original URL."""
     clean = (url or "").strip()
@@ -61,7 +77,7 @@ def _download_image_to_previews(url: str, prefix: str = "ext") -> str:
         return f"/previews/{fname}"
     try:
         with httpx.Client(follow_redirects=True, verify=False, timeout=12.0) as client:
-            resp = client.get(clean, headers={"User-Agent": IMG_UA, "Accept": "image/*,*/*;q=0.8"})
+            resp = client.get(clean, headers=_smart_img_headers(clean))
             resp.raise_for_status()
             raw = resp.content
         if len(raw) < 1500:
@@ -78,19 +94,40 @@ def _download_image_to_previews(url: str, prefix: str = "ext") -> str:
         return clean
 
 
+def _normalize_bare_image_lines(markdown_text: str) -> str:
+    """Convert `[https://...jpg]` or standalone image URL lines written by LLM into standard `![](url)` Markdown."""
+    img_ext = r"(?:jpg|jpeg|png|webp|gif|bmp)(?:\?[^\s\]\)]*)?"
+    out_lines: list[str] = []
+    for ln in (markdown_text or "").splitlines():
+        s = ln.strip()
+        # Case 1: `[https://.../foo.jpg]` (missing `!` and `()`)
+        m1 = re.fullmatch(rf"\[(https?://[^\s\]]+\.{img_ext})\]", s, re.I)
+        if m1:
+            out_lines.append(f"![公开报道配图]({m1.group(1)})")
+            continue
+        # Case 2: bare standalone image URL on its own line
+        m2 = re.fullmatch(rf"(https?://\S+\.{img_ext})", s, re.I)
+        if m2:
+            out_lines.append(f"![公开报道配图]({m2.group(1)})")
+            continue
+        out_lines.append(ln)
+    return "\n".join(out_lines)
+
+
 def _cache_markdown_images(markdown_text: str) -> tuple[str, list[str]]:
     """Locally cache external Markdown images into /previews/ so WeChat previews & uploads never 403."""
+    normalized = _normalize_bare_image_lines(markdown_text or "")
     cached_paths: list[str] = []
 
     def _repl(match: re.Match[str]) -> str:
-        alt = match.group(1)
+        alt = match.group(1) or "公开报道配图"
         url = match.group(2).strip()
         local_url = _download_image_to_previews(url, prefix="webimg")
         if local_url.startswith("/previews/"):
             cached_paths.append(local_url)
         return f"![{alt}]({local_url})"
 
-    updated = re.sub(r"!\[([^\]]*)\]\(([^)\s]+)\)", _repl, markdown_text or "")
+    updated = re.sub(r"!\[([^\]]*)\]\(([^)\s]+)\)", _repl, normalized)
     return updated, cached_paths
 
 
@@ -172,14 +209,36 @@ def ingest_external_written_article(payload: dict[str, Any]) -> dict[str, Any]:
     cover_fname = f"cover_web_{role}_{ts}.jpg"
     cover_disk = PREVIEW_DIR / cover_fname
     try:
-        if role == "sub":
+        if bg_disk is not None:
+            # When a REAL cover photo is supplied by Gemini, crop cleanly to WeChat 900x383 / 500x500
+            # keeping upper-third faces completely clear (NO dark text box blocking faces or Linux tofu glyphs!)
+            src_img = ImageOps.exif_transpose(Image.open(bg_disk)).convert("RGB")
+            sw, sh = src_img.size
+            if role == "sub":
+                side = min(sw, sh)
+                left = (sw - side) // 2
+                top = max(0, int((sh - side) * 0.22))
+                cropped = src_img.crop((left, top, left + side, min(sh, top + side))).resize((500, 500), Image.Resampling.LANCZOS)
+            else:
+                CW, CH = 900, 383
+                target_r = CW / CH
+                if (sw / sh) < target_r:
+                    nh = int(sw / target_r)
+                    # Upper-head bias (0.08) so portrait faces & eyes stay cleanly inside 2.35:1 frame
+                    top = max(0, min(sh - nh, int((sh - nh) * 0.08)))
+                    cropped = src_img.crop((0, top, sw, top + nh)).resize((CW, CH), Image.Resampling.LANCZOS)
+                else:
+                    nw = int(sh * target_r)
+                    left = (sw - nw) // 2
+                    cropped = src_img.crop((left, 0, left + nw, sh)).resize((CW, CH), Image.Resampling.LANCZOS)
+            cropped.save(cover_disk, format="JPEG", quality=92, optimize=True)
+        elif role == "sub":
             generate_square_cover(
                 title=title[:22],
                 account_name=account["name"],
                 target_path=cover_disk,
                 theme_key=theme_style,
                 subtitle="次条精选",
-                bg_image_path=bg_disk,
             )
         else:
             generate_article_cover(
@@ -188,7 +247,6 @@ def ingest_external_written_article(payload: dict[str, Any]) -> dict[str, Any]:
                 target_path=cover_disk,
                 theme_key=theme_style,
                 subtitle="原创专栏 · 实时观察",
-                bg_image_path=bg_disk,
             )
         cover_url = f"/previews/{cover_fname}"
     except Exception:
