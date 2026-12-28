@@ -1,0 +1,578 @@
+"""Remote Streamable HTTP MCP Server & External Article Ingest Pipeline.
+
+Allows Gemini / Antigravity Web Tasks (Neon) to connect directly via MCP
+(`https://wechat-matrix-studio.cloud.run/mcp`) to:
+  1. Read morning briefing (36Kr / ITHome / Huxiu / CLS), Weibo Entertainment & realtime topics
+  2. Read the user's verbatim full-text writing instructions
+  3. Read target Official Account personas (strictly without AppID/AppSecret)
+  4. Submit finished articles (with real images found by Gemini) straight into the
+     WeChat magazine layout & draft-box pipeline (`submit_written_article`)
+  5. Inspect pending layout drafts ready for final review & WeChat Draft Box push
+"""
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+import re
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+import httpx
+from PIL import Image, ImageOps
+
+from src.benchmark import get_writing_instruction, list_writing_instructions
+from src.config import PREVIEW_DIR, is_dry_run
+from src.cover_gen import generate_article_cover, generate_square_cover
+from src.db import (
+    create_draft,
+    list_accounts,
+    list_drafts,
+    list_topics,
+    update_draft_push_status,
+)
+from src.fetcher import fetch_all_hot_topics
+from src.formatter import build_standalone_preview_page, markdown_to_wechat_html_with_stats
+from src.writer import audit_article_quality
+
+MORNING_SOURCES = ("36氪·8点1氪", "IT之家·早间科技", "虎嗅·早间深度", "财联社·早间电报")
+IMG_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+
+
+def _download_image_to_previews(url: str, prefix: str = "ext") -> str:
+    """Download an external real image URL into PREVIEW_DIR as clean JPEG; return `/previews/<name>` or original URL."""
+    clean = (url or "").strip()
+    if not clean:
+        return ""
+    if clean.startswith("/previews/"):
+        return clean
+    if not clean.startswith(("http://", "https://")):
+        return clean
+    h = hashlib.md5(clean.encode("utf-8")).hexdigest()[:12]
+    fname = f"{prefix}_{h}.jpg"
+    out_path = PREVIEW_DIR / fname
+    if out_path.exists() and out_path.stat().st_size > 2000:
+        return f"/previews/{fname}"
+    try:
+        with httpx.Client(follow_redirects=True, verify=False, timeout=12.0) as client:
+            resp = client.get(clean, headers={"User-Agent": IMG_UA, "Accept": "image/*,*/*;q=0.8"})
+            resp.raise_for_status()
+            raw = resp.content
+        if len(raw) < 1500:
+            return clean
+        img = Image.open(io.BytesIO(raw))
+        img = ImageOps.exif_transpose(img).convert("RGB")
+        if img.width > 1280:
+            nh = int(img.height * (1280 / img.width))
+            img = img.resize((1280, nh), Image.Resampling.LANCZOS)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        img.save(out_path, format="JPEG", quality=90, optimize=True)
+        return f"/previews/{fname}"
+    except Exception:
+        return clean
+
+
+def _cache_markdown_images(markdown_text: str) -> tuple[str, list[str]]:
+    """Locally cache external Markdown images into /previews/ so WeChat previews & uploads never 403."""
+    cached_paths: list[str] = []
+
+    def _repl(match: re.Match[str]) -> str:
+        alt = match.group(1)
+        url = match.group(2).strip()
+        local_url = _download_image_to_previews(url, prefix="webimg")
+        if local_url.startswith("/previews/"):
+            cached_paths.append(local_url)
+        return f"![{alt}]({local_url})"
+
+    updated = re.sub(r"!\[([^\]]*)\]\(([^)\s]+)\)", _repl, markdown_text or "")
+    return updated, cached_paths
+
+
+def _resolve_target_account(account_name: str = "", account_id: int | None = None) -> dict[str, Any]:
+    accounts = list_accounts(only_enabled=False)
+    if not accounts:
+        raise ValueError("当前工作台尚无可用公众号，请先在「旗下公众号」中添加账号")
+    if account_id:
+        for a in accounts:
+            if int(a["id"]) == int(account_id):
+                return a
+    if account_name:
+        qn = account_name.strip().lower()
+        for a in accounts:
+            if a["name"].strip().lower() == qn or qn in a["name"].strip().lower():
+                return a
+    enabled = [a for a in accounts if a.get("enabled")]
+    return enabled[0] if enabled else accounts[0]
+
+
+def _normalize_title_candidates(raw: Any, fallback_title: str) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    if isinstance(raw, list):
+        for idx, item in enumerate(raw[:6]):
+            if isinstance(item, dict) and item.get("title"):
+                out.append({"formula": str(item.get("formula") or f"备选{idx+1}"), "title": str(item["title"]).strip()})
+            elif isinstance(item, str) and item.strip():
+                out.append({"formula": f"备选{idx+1}", "title": item.strip()})
+    if not out and fallback_title:
+        out.append({"formula": "主标题", "title": fallback_title})
+    return out
+
+
+def ingest_external_written_article(payload: dict[str, Any]) -> dict[str, Any]:
+    """Receive an article written by Gemini Web Tasks (or pasted manually), apply WeChat magazine layout,
+    cache real images, generate 900x383 / 500x500 cover, audit compliance, and save to the pending layout queue."""
+    title = (payload.get("title") or "").strip()
+    markdown_raw = (payload.get("markdown") or "").strip()
+    if not markdown_raw:
+        raise ValueError("正文 Markdown 内容不能为空")
+    if not title:
+        # Derive title from first non-empty heading or line
+        for ln in markdown_raw.splitlines():
+            s = ln.strip().lstrip("#* ").strip()
+            if len(s) >= 6:
+                title = s[:64]
+                break
+        title = title or "网页任务来稿"
+
+    account = _resolve_target_account(
+        account_name=str(payload.get("account_name") or ""),
+        account_id=payload.get("account_id"),
+    )
+    role = "sub" if str(payload.get("article_role") or "main").strip().lower() in ("sub", "secondary", "次条") else "main"
+    theme_style = (payload.get("theme_style") or account.get("theme_color") or "ocean_blue").strip()
+    schedule_slot = (payload.get("schedule_slot") or ("次条 · 待排版" if role == "sub" else "头条 · 待排版")).strip()
+
+    # Cache Gemini-fetched real images into /previews/ (strictly zero AI image generation)
+    markdown_clean, cached_imgs = _cache_markdown_images(markdown_raw)
+
+    # Auto-derive digest if omitted
+    digest = (payload.get("digest") or "").strip()
+    if not digest:
+        plain = re.sub(r"!\[[^\]]*\]\([^)]+\)", "", markdown_clean)
+        plain = re.sub(r"[#>*`\[\]()]+", " ", plain)
+        plain = re.sub(r"\s+", " ", plain).strip()
+        digest = plain[:58] + ("…" if len(plain) > 58 else "")
+
+    # Prepare bespoke cover (900x383 for main, 500x500 for sub) using Gemini's cover image or first real image
+    cover_input = (payload.get("cover_image_url") or "").strip()
+    cover_bg_local = _download_image_to_previews(cover_input, prefix="covbg") if cover_input else ""
+    if not cover_bg_local.startswith("/previews/") and cached_imgs:
+        cover_bg_local = cached_imgs[0]
+    bg_disk = (PREVIEW_DIR / cover_bg_local.split("/previews/", 1)[1]) if cover_bg_local.startswith("/previews/") else None
+    if bg_disk and not bg_disk.exists():
+        bg_disk = None
+
+    ts = int(time.time())
+    cover_fname = f"cover_web_{role}_{ts}.jpg"
+    cover_disk = PREVIEW_DIR / cover_fname
+    try:
+        if role == "sub":
+            generate_square_cover(
+                title=title[:22],
+                account_name=account["name"],
+                target_path=cover_disk,
+                theme_key=theme_style,
+                subtitle="次条精选",
+                bg_image_path=bg_disk,
+            )
+        else:
+            generate_article_cover(
+                title=title[:24],
+                account_name=account["name"],
+                target_path=cover_disk,
+                theme_key=theme_style,
+                subtitle="原创专栏 · 实时观察",
+                bg_image_path=bg_disk,
+            )
+        cover_url = f"/previews/{cover_fname}"
+    except Exception:
+        cover_url = cover_bg_local if cover_bg_local.startswith("/previews/") else ""
+
+    # Format into dual-mode safe WeChat magazine HTML (zero AI disclosure badge since zero AI images)
+    html_out, fmt_stats = markdown_to_wechat_html_with_stats(
+        markdown_clean,
+        theme_key=theme_style,
+        account_name=account["name"],
+        aigc_disclosure=False,
+    )
+    qr = audit_article_quality(
+        markdown_clean,
+        cliche_removed=0,
+        deep_chars=len(markdown_clean),
+        title=title,
+        topic_is_live=True,
+    )
+    qr.update(fmt_stats)
+
+    author_comments = payload.get("author_comments") or []
+    if isinstance(author_comments, str):
+        author_comments = [x.strip() for x in author_comments.splitlines() if x.strip()]
+    author_comments = [str(x).strip() for x in author_comments if str(x).strip()][:6]
+
+    themes = payload.get("themes") or []
+    if isinstance(themes, str):
+        themes = [x.strip() for x in re.split(r"[,，、/\s]+", themes) if x.strip()]
+    themes = [str(x).strip() for x in themes if str(x).strip()][:6]
+
+    source_notes = (payload.get("source_notes") or "").strip()
+    origin_tag = (payload.get("origin") or "网页任务模式(MCP)").strip()
+    recipe_note = f"[{origin_tag} · 已排版待推公众号草稿箱] {schedule_slot}"
+    if source_notes:
+        recipe_note += f" ｜ 核验备注：{source_notes[:160]}"
+
+    draft = create_draft(
+        {
+            "topic_id": payload.get("topic_id"),
+            "account_id": account["id"],
+            "account_name": account["name"],
+            "title": title,
+            "digest": digest,
+            "markdown": markdown_clean,
+            "html_content": html_out,
+            "themes": themes,
+            "recipe_note": recipe_note,
+            "theme_style": theme_style,
+            "article_role": role,
+            "title_candidates": _normalize_title_candidates(payload.get("title_candidates"), title),
+            "cover_file": cover_url,
+            "quality_report": qr,
+            "author_comments": author_comments,
+            "schedule_slot": schedule_slot,
+            "status": "pending",
+            "is_dry_run": is_dry_run(),
+        }
+    )
+
+    pf_name = f"draft_{draft['id']}_{ts}.html"
+    pf_path = PREVIEW_DIR / pf_name
+    standalone = build_standalone_preview_page(
+        title=draft["title"],
+        digest=draft["digest"],
+        account_name=account["name"],
+        wechat_html=html_out,
+        cover_url=cover_url,
+        theme_key=theme_style,
+        article_role=role,
+        author_comments=author_comments,
+        schedule_slot=schedule_slot,
+    )
+    pf_path.write_text(standalone, encoding="utf-8")
+    pv_url = f"/previews/{pf_name}"
+
+    updated = update_draft_push_status(
+        draft_id=draft["id"],
+        status="pending",
+        is_dry_run=is_dry_run(),
+        wechat_media_id=f"WEB_TASK_{draft['id']}",
+        preview_file=pv_url,
+        error_msg="",
+    )
+    return {
+        "ok": True,
+        "draft_id": updated["id"],
+        "account_name": account["name"],
+        "title": updated["title"],
+        "article_role": role,
+        "preview_file": pv_url,
+        "cover_file": cover_url,
+        "cached_image_count": len(cached_imgs),
+        "cjk_chars": qr.get("cjk_chars", 0),
+        "human_score": qr.get("human_score", 90),
+        "title_ok": qr.get("title_ok", True),
+        "original_advice": qr.get("original_advice", ""),
+        "status": "pending",
+        "message": f"已完成公众号杂志排版并存入待推草稿队列（#{updated['id']}，{account['name']}），等待 agy 或人工一键推送微信草稿箱。",
+    }
+
+
+# ---------------- MCP Streamable HTTP (JSON-RPC 2.0) ----------------
+
+MCP_TOOLS_SCHEMA: list[dict[str, Any]] = [
+    {
+        "name": "get_morning_and_realtime_topics",
+        "description": (
+            "获取微信矩阵工作台最新采集的实时素材，包括每日8:00早间资讯（36氪·8点1氪、IT之家·早间科技、虎嗅·早间深度、财联社·早间电报）、"
+            "微博文娱榜及全网实时热榜。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "type": "string",
+                    "enum": ["morning", "weibo_ent", "realtime", "all"],
+                    "description": "morning=早间4大源(36氪/IT之家/虎嗅/财联社); weibo_ent=微博文娱榜; realtime=其他实时热榜; all=全部",
+                    "default": "morning",
+                },
+                "source_name": {
+                    "type": "string",
+                    "description": "可选，精确按单个渠道名筛选，如 '36氪·8点1氪'、'微博文娱榜'、'知乎热榜'",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "返回条数上限（默认20，最大60）",
+                    "default": 20,
+                },
+            },
+        },
+    },
+    {
+        "name": "get_writing_instructions",
+        "description": "读取用户在「写作指令库」中录入的完整写作指示原文（如海外硬核科技V3.0、娱乐爆姐直给陈述双图文范式）。写稿前必须调用以严格遵守用户全部规范。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "instruction_id": {
+                    "type": "integer",
+                    "description": "可选，指定指令编号；不传则返回全部写作指令的完整原文。",
+                },
+            },
+        },
+    },
+    {
+        "name": "list_target_accounts",
+        "description": "列出当前启用的目标公众号档案（账号名、人设、地域侧重、头次条规则、主题色；不含敏感密钥）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {},
+        },
+    },
+    {
+        "name": "submit_written_article",
+        "description": (
+            "将写完的成稿（含你抓取的真实配图 Markdown URL 与封面图 URL）提交到工作台自动完成微信公众号杂志排版、"
+            "横封/方封生成与合规体检，并放入待推送草稿箱队列（严禁自动群发）。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "required": ["title", "markdown"],
+            "properties": {
+                "title": {"type": "string", "description": "最终文章标题"},
+                "markdown": {"type": "string", "description": "完整正文 Markdown（含真实配图 ![说明](https://...)，不含一级 # 标题）"},
+                "account_name": {"type": "string", "description": "目标公众号名称，如 '潮潮星球' 或 '研灵同学'"},
+                "digest": {"type": "string", "description": "微信卡片摘要（35-60字）"},
+                "article_role": {"type": "string", "enum": ["main", "sub"], "default": "main", "description": "main=头条(900x383横封), sub=次条(500x500方封)"},
+                "schedule_slot": {"type": "string", "description": "建议排期槽位，如 '第 1 组 · 08:45 · 头条'"},
+                "cover_image_url": {"type": "string", "description": "你抓到的真实封面原图 URL（严禁 AI 生图）"},
+                "title_candidates": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "可选，3-5个备选标题",
+                },
+                "author_comments": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "可选，4条作者视角互动评论（不冒充读者）",
+                },
+                "themes": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "可选，2-4个主题标签",
+                },
+                "theme_style": {"type": "string", "description": "可选，排版配色主题键名"},
+                "source_notes": {"type": "string", "description": "可选，发稿前核验来源与版权备注（不混入正文）"},
+            },
+        },
+    },
+    {
+        "name": "list_pending_layout_drafts",
+        "description": "查看工作台「待推送/已排版」的最新草稿列表，确认成稿编号、预览链接与合规评分。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "limit": {"type": "integer", "default": 15},
+            },
+        },
+    },
+]
+
+
+def verify_mcp_auth(auth_header: str, query_token: str = "") -> bool:
+    expected = (os.getenv("MCP_AUTH_TOKEN") or "").strip()
+    if not expected:
+        return True
+    if query_token and query_token.strip() == expected:
+        return True
+    if auth_header:
+        parts = auth_header.strip().split(None, 1)
+        if len(parts) == 2 and parts[0].lower() == "bearer" and parts[1].strip() == expected:
+            return True
+    return False
+
+
+async def _execute_mcp_tool(name: str, args: dict[str, Any], base_url: str) -> dict[str, Any]:
+    if name == "get_morning_and_realtime_topics":
+        category = str(args.get("category") or "morning").strip().lower()
+        source_name = str(args.get("source_name") or "").strip()
+        limit = max(1, min(60, int(args.get("limit") or 20)))
+        all_items = list_topics(limit=350)
+        filtered = []
+        for it in all_items:
+            sn = str(it.get("source_name") or "")
+            if source_name and sn != source_name:
+                continue
+            if not source_name:
+                if category == "morning" and sn not in MORNING_SOURCES:
+                    continue
+                if category == "weibo_ent" and sn != "微博文娱榜":
+                    continue
+                if category == "realtime" and sn in MORNING_SOURCES:
+                    continue
+            filtered.append(
+                {
+                    "id": it.get("id"),
+                    "source_name": sn,
+                    "title": it.get("title"),
+                    "raw_heat": it.get("raw_heat"),
+                    "board_rank": it.get("board_rank"),
+                    "category_basket": it.get("category_basket"),
+                    "weight_score": it.get("weight_score"),
+                    "fact_summary": (it.get("fact_summary") or "")[:240],
+                    "source_url": it.get("source_url") or "",
+                    "cover_image": it.get("cover_image") or "",
+                }
+            )
+            if len(filtered) >= limit:
+                break
+        return {"category": category, "count": len(filtered), "items": filtered}
+
+    if name == "get_writing_instructions":
+        iid = args.get("instruction_id")
+        if iid is not None:
+            one = get_writing_instruction(int(iid))
+            if not one:
+                raise ValueError(f"未找到编号为 {iid} 的写作指令")
+            return {"count": 1, "items": [one]}
+        items = list_writing_instructions()
+        return {"count": len(items), "items": items}
+
+    if name == "list_target_accounts":
+        safe = []
+        for a in list_accounts(only_enabled=True):
+            safe.append(
+                {
+                    "id": a.get("id"),
+                    "name": a.get("name"),
+                    "platform_pool": a.get("platform_pool"),
+                    "persona": a.get("persona"),
+                    "region_focus": a.get("region_focus"),
+                    "audience_profile": a.get("audience_profile"),
+                    "theme_color": a.get("theme_color"),
+                    "main_article_rule": a.get("main_article_rule"),
+                    "sub_article_rule": a.get("sub_article_rule"),
+                }
+            )
+        return {"count": len(safe), "accounts": safe}
+
+    if name == "submit_written_article":
+        res = ingest_external_written_article({**args, "origin": "Gemini网页任务(MCP)"})
+        if base_url and res.get("preview_file"):
+            res["preview_url"] = base_url.rstrip("/") + res["preview_file"]
+        return res
+
+    if name == "list_pending_layout_drafts":
+        limit = max(1, min(40, int(args.get("limit") or 15)))
+        rows = list_drafts(limit=limit)
+        out = []
+        for d in rows:
+            pf = d.get("preview_file") or ""
+            out.append(
+                {
+                    "id": d.get("id"),
+                    "account_name": d.get("account_name"),
+                    "title": d.get("title"),
+                    "article_role": d.get("article_role"),
+                    "schedule_slot": d.get("schedule_slot"),
+                    "status": d.get("status"),
+                    "created_at": d.get("created_at"),
+                    "preview_url": (base_url.rstrip("/") + pf) if (base_url and pf.startswith("/")) else pf,
+                }
+            )
+        return {"count": len(out), "drafts": out}
+
+    raise ValueError(f"未知 MCP 工具: {name}")
+
+
+async def handle_mcp_jsonrpc(body: Any, base_url: str, session_id: str | None = None) -> tuple[int, dict[str, Any] | None, dict[str, str]]:
+    """Process one JSON-RPC 2.0 MCP message (Streamable HTTP)."""
+    headers: dict[str, str] = {}
+    if not isinstance(body, dict):
+        return 400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}, headers
+
+    req_id = body.get("id")
+    method = str(body.get("method") or "")
+    params = body.get("params") if isinstance(body.get("params"), dict) else {}
+
+    # Notifications (no id) -> 202 Accepted
+    if req_id is None and method.startswith("notifications/"):
+        return 202, None, headers
+
+    if method == "initialize":
+        proto = str(params.get("protocolVersion") or "2025-03-26")
+        sid = session_id or uuid.uuid4().hex
+        headers["Mcp-Session-Id"] = sid
+        return (
+            200,
+            {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "protocolVersion": proto,
+                    "capabilities": {"tools": {"listChanged": False}},
+                    "serverInfo": {"name": "wechat-matrix-console", "version": "1.0.0"},
+                    "instructions": (
+                        "这是微信矩阵工作台远程 MCP 服务。写稿前请先调用 get_writing_instructions 读取用户的完整写作指令，"
+                        "并调用 get_morning_and_realtime_topics 获取今日早间资讯或微博文娱榜素材；写完后调用 submit_written_article 提交成稿与真实配图，系统将自动完成微信公众号排版。"
+                    ),
+                },
+            },
+            headers,
+        )
+
+    if method == "ping":
+        return 200, {"jsonrpc": "2.0", "id": req_id, "result": {}}, headers
+
+    if method == "tools/list":
+        return 200, {"jsonrpc": "2.0", "id": req_id, "result": {"tools": MCP_TOOLS_SCHEMA}}, headers
+
+    if method == "tools/call":
+        tool_name = str(params.get("name") or "")
+        tool_args = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
+        try:
+            result_obj = await _execute_mcp_tool(tool_name, tool_args, base_url=base_url)
+            return (
+                200,
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "content": [{"type": "text", "text": json.dumps(result_obj, ensure_ascii=False, indent=2)}],
+                        "isError": False,
+                    },
+                },
+                headers,
+            )
+        except Exception as exc:
+            return (
+                200,
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "content": [{"type": "text", "text": json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)}],
+                        "isError": True,
+                    },
+                },
+                headers,
+            )
+
+    return (
+        200,
+        {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Method not found: {method}"}},
+        headers,
+    )

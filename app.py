@@ -10,8 +10,8 @@ from typing import Any
 import uvicorn
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -80,6 +80,7 @@ from src.db import (
 )
 from src.fetcher import fetch_all_hot_topics
 from src.formatter import THEMES, build_standalone_preview_page, markdown_to_wechat_html, markdown_to_wechat_html_with_stats
+from src.mcp_bridge import MCP_TOOLS_SCHEMA, handle_mcp_jsonrpc, ingest_external_written_article, verify_mcp_auth
 from src.wechat_draft import (
     batch_generate_and_push,
     cook_and_dispatch_order,
@@ -257,6 +258,23 @@ class DraftUpdateIn(BaseModel):
     digest: str = ""
     markdown: str
     theme_style: str | None = None
+
+
+class ExternalArticleIngestIn(BaseModel):
+    title: str = ""
+    markdown: str
+    account_name: str = ""
+    account_id: int | None = None
+    digest: str = ""
+    article_role: str = "main"
+    schedule_slot: str = ""
+    cover_image_url: str = ""
+    title_candidates: list[Any] = Field(default_factory=list)
+    author_comments: list[str] | str = Field(default_factory=list)
+    themes: list[str] | str = Field(default_factory=list)
+    theme_style: str = ""
+    source_notes: str = ""
+    origin: str = "网页任务粘贴导入"
 
 
 class DraftRegenerateIn(BaseModel):
@@ -631,6 +649,82 @@ async def api_push_draft(draft_id: int) -> dict[str, Any]:
         return await asyncio.to_thread(push_existing_draft_to_wechat, draft_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/drafts/ingest")
+async def api_ingest_external_draft(body: ExternalArticleIngestIn) -> dict[str, Any]:
+    """Accept a finished article written by Gemini Web Tasks (or pasted manually) and auto-format for WeChat."""
+    try:
+        return await asyncio.to_thread(ingest_external_written_article, body.model_dump())
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# ---------------- Remote Streamable HTTP MCP Endpoint (/mcp) ----------------
+_MCP_CORS_HEADERS = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS, DELETE",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, Accept, Mcp-Session-Id, Last-Event-ID",
+    "Access-Control-Expose-Headers": "Mcp-Session-Id",
+}
+
+
+@app.options("/mcp", include_in_schema=False)
+async def mcp_options() -> Response:
+    return Response(status_code=204, headers=_MCP_CORS_HEADERS)
+
+
+@app.get("/mcp", include_in_schema=False)
+async def mcp_info_get(request: Request) -> JSONResponse:
+    base = str(request.base_url).rstrip("/")
+    return JSONResponse(
+        {
+            "name": "wechat-matrix-console",
+            "transport": "streamable-http",
+            "endpoint": f"{base}/mcp",
+            "tools": [t["name"] for t in MCP_TOOLS_SCHEMA],
+            "note": "请在 Gemini / Antigravity 网页版任务模式的 MCP 配置中填写此 URL（Streamable HTTP）。",
+        },
+        headers=_MCP_CORS_HEADERS,
+    )
+
+
+@app.post("/mcp", include_in_schema=False)
+async def mcp_rpc_post(request: Request) -> Response:
+    auth_hdr = request.headers.get("authorization", "")
+    q_tok = request.query_params.get("token", "")
+    if not verify_mcp_auth(auth_hdr, q_tok):
+        return JSONResponse(
+            {"jsonrpc": "2.0", "id": None, "error": {"code": -32001, "message": "Unauthorized MCP token"}},
+            status_code=401,
+            headers=_MCP_CORS_HEADERS,
+        )
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(
+            {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}},
+            status_code=400,
+            headers=_MCP_CORS_HEADERS,
+        )
+    base = str(request.base_url).rstrip("/")
+    sid = request.headers.get("mcp-session-id")
+    status_code, resp_payload, extra_hdrs = await handle_mcp_jsonrpc(body, base_url=base, session_id=sid)
+    out_hdrs = {**_MCP_CORS_HEADERS, **extra_hdrs}
+    if resp_payload is None:
+        return Response(status_code=status_code, headers=out_hdrs)
+    return JSONResponse(resp_payload, status_code=status_code, headers=out_hdrs)
+
+
+@app.get("/api/mcp/info")
+async def api_mcp_info(request: Request) -> dict[str, Any]:
+    base = str(request.base_url).rstrip("/")
+    return {
+        "endpoint": f"{base}/mcp",
+        "cloud_endpoint": "https://wechat-matrix-studio.cloud.run/mcp",
+        "transport": "Streamable HTTP",
+        "tools": [{"name": t["name"], "description": t["description"]} for t in MCP_TOOLS_SCHEMA],
+    }
 
 
 # ---------------- Own Matrix Retention Analytics ----------------

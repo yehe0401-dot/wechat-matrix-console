@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import re
 import time
 from pathlib import Path
 from typing import Any
 import httpx
+from PIL import Image, ImageOps
 
 from src.config import (
     BASE_DIR,
@@ -14,7 +17,7 @@ from src.config import (
     get_wechat_api_base,
     is_dry_run,
 )
-from src.cover_gen import generate_article_cover
+from src.cover_gen import generate_article_cover, generate_square_cover
 from src.db import (
     create_draft,
     get_account,
@@ -168,6 +171,62 @@ def get_or_upload_thumb_media_id(appid: str, secret: str, cover_rel_path: str) -
     return media_id
 
 
+def _upload_inline_images_to_wechat(appid: str, token: str, html_content: str) -> str:
+    """Upload all non-WeChat <img src=...> images in HTML to WeChat CDN via /cgi-bin/media/uploadimg."""
+    api_base = get_wechat_api_base()
+    upload_url = f"{api_base}/cgi-bin/media/uploadimg"
+    img_pat = re.compile(r'(<img\b[^>]*\bsrc=["\'])([^"\']+)(["\'])', re.I)
+
+    def _to_jpeg_bytes(raw: bytes) -> bytes:
+        img = Image.open(io.BytesIO(raw))
+        img = ImageOps.exif_transpose(img).convert("RGB")
+        if img.width > 1280:
+            nh = int(img.height * (1280 / img.width))
+            img = img.resize((1280, nh), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=88, optimize=True)
+        return buf.getvalue()
+
+    def _replace_one(match: re.Match[str]) -> str:
+        prefix, src, suffix = match.group(1), match.group(2).strip(), match.group(3)
+        if not src or "mmbiz.qpic.cn" in src or "mmbiz.qlogo.cn" in src:
+            return match.group(0)
+        ck = f"wx_inline_img:{appid}:{hashlib.md5(src.encode('utf-8')).hexdigest()[:16]}"
+        cached_url = get_cache(ck)
+        if cached_url:
+            return f"{prefix}{cached_url}{suffix}"
+        try:
+            raw: bytes | None = None
+            if src.startswith("/previews/"):
+                fp = PREVIEW_DIR / src.split("/previews/", 1)[1]
+                if fp.exists():
+                    raw = fp.read_bytes()
+            elif src.startswith(("http://", "https://")):
+                with httpx.Client(follow_redirects=True, verify=False, timeout=12.0) as c:
+                    r = c.get(src, headers={"User-Agent": "Mozilla/5.0"})
+                    r.raise_for_status()
+                    raw = r.content
+            if not raw:
+                return match.group(0)
+            jpg_bytes = _to_jpeg_bytes(raw)
+            with httpx.Client(timeout=20.0) as c:
+                resp = c.post(
+                    upload_url,
+                    params={"access_token": token},
+                    files={"media": ("inline.jpg", jpg_bytes, "image/jpeg")},
+                )
+                resp.raise_for_status()
+                wx_url = (resp.json() or {}).get("url") or ""
+            if wx_url:
+                set_cache(ck, wx_url, 30 * 86400)
+                return f"{prefix}{wx_url}{suffix}"
+        except Exception:
+            pass
+        return match.group(0)
+
+    return img_pat.sub(_replace_one, html_content or "")
+
+
 def push_existing_draft_to_wechat(draft_id: int) -> dict[str, Any]:
     draft = get_draft(draft_id)
     if not draft:
@@ -188,12 +247,20 @@ def push_existing_draft_to_wechat(draft_id: int) -> dict[str, Any]:
         cover_fname = f"cover_{draft_id}_{int(time.time())}.jpg"
         cover_disk_path = PREVIEW_DIR / cover_fname
         try:
-            generate_article_cover(
-                title=draft["title"],
-                account_name=account["name"],
-                target_path=cover_disk_path,
-                theme_key=theme_style,
-            )
+            if (draft.get("article_role") or "main") == "sub":
+                generate_square_cover(
+                    title=draft["title"],
+                    account_name=account["name"],
+                    target_path=cover_disk_path,
+                    theme_key=theme_style,
+                )
+            else:
+                generate_article_cover(
+                    title=draft["title"],
+                    account_name=account["name"],
+                    target_path=cover_disk_path,
+                    theme_key=theme_style,
+                )
             cover_url = f"/previews/{cover_fname}"
             update_draft_cover(draft_id, cover_url)
         except Exception:
@@ -208,6 +275,9 @@ def push_existing_draft_to_wechat(draft_id: int) -> dict[str, Any]:
         wechat_html=draft["html_content"],
         cover_url=cover_url,
         theme_key=theme_style,
+        article_role=draft.get("article_role") or "main",
+        author_comments=draft.get("author_comments") or [],
+        schedule_slot=draft.get("schedule_slot") or "",
     )
     preview_path.write_text(standalone_html, encoding="utf-8")
     preview_url = f"/previews/{preview_filename}"
@@ -241,6 +311,7 @@ def push_existing_draft_to_wechat(draft_id: int) -> dict[str, Any]:
         token = get_access_token(account["appid"], account["secret"])
         thumb_source = str(cover_disk_path) if cover_disk_path and cover_disk_path.exists() else account.get("cover_path", "assets/default_cover.jpg")
         thumb_media_id = get_or_upload_thumb_media_id(account["appid"], account["secret"], thumb_source)
+        wechat_ready_html = _upload_inline_images_to_wechat(account["appid"], token, draft["html_content"])
         api_base = get_wechat_api_base()
         draft_add_url = f"{api_base}/cgi-bin/draft/add"
         article_payload = {
@@ -249,7 +320,7 @@ def push_existing_draft_to_wechat(draft_id: int) -> dict[str, Any]:
                     "title": draft["title"][:64],
                     "author": account["name"][:16],
                     "digest": (draft["digest"] or "")[:120],
-                    "content": draft["html_content"],
+                    "content": wechat_ready_html,
                     "thumb_media_id": thumb_media_id,
                     "need_open_comment": 1,
                     "only_fans_can_comment": 0,

@@ -1430,8 +1430,126 @@ async function openDispatchModal(topicIds, preselectBenchId = '') {
     </div>
   `, `
     <button class="btn btn-soft" onclick="closeModal()">取消</button>
-    <button class="btn btn-primary" onclick='submitDispatch(${JSON.stringify(topicIds)})'>生成草稿 + 5 标题（不群发）</button>
+    <button class="btn btn-soft" onclick='copyWebTaskPrompt(${JSON.stringify(topicIds)})' title="把所选素材与完整写作指令打包，发给网页版任务模式(Neon)写稿并通过MCP回传排版">📋 复制网页任务包</button>
+    <button class="btn btn-primary" onclick='submitDispatch(${JSON.stringify(topicIds)})'>本机直接生成（不群发）</button>
   `);
+}
+
+function copyWebTaskPrompt(topicIds) {
+  const topics = (topicIds || []).map(id => STATE.allTopics.find(x => x.id === id)).filter(Boolean);
+  const checkedAcctIds = Array.from(document.querySelectorAll('input[name="dispatchAcct"]:checked')).map(el => Number(el.value));
+  const targetAccts = STATE.accounts.filter(a => checkedAcctIds.includes(a.id));
+  const acctName = (targetAccts[0] && targetAccts[0].name) || '潮潮星球';
+  const angleNote = (document.getElementById('dispatchPrompt')?.value || '').trim();
+  const instrId = document.getElementById('dispatchBenchmarkId')?.value || '';
+  const instr = instrId ? (STATE.benchmarkArticles || []).find(x => String(x.id) === String(instrId)) : null;
+
+  const topicLines = topics.map((t, i) =>
+    `${i + 1}. [${t.source_name || '热榜'}] ${t.title}\n   摘要：${t.fact_summary || ''}\n   原链接：${t.source_url || ''}`
+  ).join('\n');
+
+  const promptText = [
+    `请帮我完成以下公众号原创深度稿件（目标公众号：${acctName}），联网核验一手事实并抓取真实配图（严禁 AI 生图）：`,
+    '',
+    '【选定热点素材】',
+    topicLines,
+    angleNote ? `\n【补充切入要求】\n${angleNote}` : '',
+    instr ? `\n【严格遵守的写作指令：${instr.name || instr.title}】\n（你也可直接调用 MCP 工具 get_writing_instructions(instruction_id=${instr.id}) 读取完整指令）\n${(instr.content || '').slice(0, 6000)}` : '',
+    '',
+    '【写完后自动交稿步骤】',
+    `请直接调用已连接的 MCP 工具 submit_written_article，把最终标题、digest 摘要、完整 Markdown 正文（内嵌你抓到的真实配图 URL）、cover_image_url（真实封面原图 URL）、account_name="${acctName}"、author_comments（4条作者视角互动评论）提交到工作台自动完成微信公众号排版！`,
+  ].filter(Boolean).join('\n');
+
+  navigator.clipboard.writeText(promptText).then(() => {
+    showToast('已复制网页任务包！直接粘贴到网页版「任务模式(Neon)」即可自动写稿并通过 MCP 回传排版');
+  }).catch(() => {
+    openModal('网页任务包（请全选复制）', `<textarea class="textarea" rows="16">${esc(promptText)}</textarea>`, `<button class="btn btn-primary" onclick="closeModal()">关闭</button>`);
+  });
+}
+
+function openMcpGuideModal() {
+  const cloudUrl = 'https://wechat-matrix-studio.cloud.run/mcp';
+  const curUrl = `${window.location.origin}/mcp`;
+  openModal('远程 MCP 接入（网页版任务模式直连排版）', `
+    <div style="display:flex;flex-direction:column;gap:12px;font-size:13px;line-height:1.65">
+      <div class="panel" style="margin:0;padding:12px 14px;background:#f0f6ff;border-color:rgba(37,99,235,0.2)">
+        <div style="font-weight:700;color:#1e40af;margin-bottom:4px">云端 Streamable HTTP MCP 地址（填到网页版任务模式 MCP 配置）</div>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:6px">
+          <input id="mcpUrlCopy" class="input" readonly value="${esc(cloudUrl)}" style="font-family:monospace;font-size:12.5px">
+          <button class="btn btn-sm btn-primary" onclick="navigator.clipboard.writeText('${escAttr(cloudUrl)}').then(()=>showToast('已复制云端 MCP 地址'))">复制</button>
+        </div>
+        <div style="font-size:11.5px;color:var(--text-3);margin-top:6px">当前访问地址：<code>${esc(curUrl)}</code></div>
+      </div>
+      <div>
+        <div style="font-weight:700;margin-bottom:4px">网页版任务模式可直接调用的 5 个 MCP 工具：</div>
+        <ul style="margin:0;padding-left:18px;color:var(--text-2);font-size:12.5px">
+          <li><code>get_morning_and_realtime_topics</code>：拉取早间 4 源（36氪/IT之家/虎嗅/财联社）、微博文娱榜与实时热榜</li>
+          <li><code>get_writing_instructions</code>：读取你在「写作指令库」录入的 2 篇完整写作指示全文</li>
+          <li><code>list_target_accounts</code>：读取旗下公众号画像（自动脱敏，不暴露密钥）</li>
+          <li><code>submit_written_article</code>：<b>核心交稿工具</b>——写完稿连同真实配图 URL 提交进来，自动完成公众号杂志排版 + 横封/方封 + 合规体检，存入「草稿与排版」等待推微信草稿箱</li>
+          <li><code>list_pending_layout_drafts</code>：查看待推草稿列表与预览链接</li>
+        </ul>
+      </div>
+    </div>
+  `, `<button class="btn btn-primary" onclick="closeModal()">知道了</button>`);
+}
+
+function openPasteWebArticleModal() {
+  const acctOpts = STATE.accounts.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
+  openModal('粘贴网页版成稿 → 一键公众号杂志排版', `
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div class="grid-2" style="gap:10px">
+        <label style="font-size:12.5px;font-weight:700">目标公众号
+          <select id="ingAcctId" class="select" style="margin-top:4px">${acctOpts}</select>
+        </label>
+        <label style="font-size:12.5px;font-weight:700">位置与封面规格
+          <select id="ingRole" class="select" style="margin-top:4px">
+            <option value="main">头条（900×383 横封）</option>
+            <option value="sub">次条（500×500 方封）</option>
+          </select>
+        </label>
+      </div>
+      <label style="font-size:12.5px;font-weight:700">文章标题（留空自动取正文第一行）
+        <input id="ingTitle" class="input" style="margin-top:4px" placeholder="粘贴标题…">
+      </label>
+      <label style="font-size:12.5px;font-weight:700">真实封面原图 URL（可选，自动生成安全区封面；严禁 AI 生图）
+        <input id="ingCoverUrl" class="input" style="margin-top:4px" placeholder="https://...（留空则自动用正文第一张实拍图）">
+      </label>
+      <label style="font-size:12.5px;font-weight:700">完整 Markdown 正文 *（直接粘贴网页版写完的成稿，含配图链接）
+        <textarea id="ingMarkdown" class="textarea" rows="11" style="margin-top:4px;font-size:12.5px" placeholder="直接整篇粘贴网页版任务模式写好的 Markdown 正文…"></textarea>
+      </label>
+    </div>
+  `, `
+    <button class="btn btn-soft" onclick="closeModal()">取消</button>
+    <button class="btn btn-primary" onclick="submitPasteWebArticle()">一键完成公众号排版并入库</button>
+  `);
+}
+
+async function submitPasteWebArticle() {
+  const markdown = (document.getElementById('ingMarkdown')?.value || '').trim();
+  if (!markdown) return showToast('请先粘贴正文内容');
+  const payload = {
+    account_id: Number(document.getElementById('ingAcctId')?.value || 0) || null,
+    article_role: document.getElementById('ingRole')?.value || 'main',
+    title: (document.getElementById('ingTitle')?.value || '').trim(),
+    cover_image_url: (document.getElementById('ingCoverUrl')?.value || '').trim(),
+    markdown,
+    origin: '网页任务粘贴导入',
+  };
+  showToast('正在抓取缓存实拍图并生成公众号杂志排版…');
+  try {
+    const res = await api('/api/drafts/ingest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    closeModal();
+    await loadDrafts();
+    switchTab('drafts');
+    showToast(`排版完成！草稿 #${res.draft_id} 已入库（缓存实图 ${res.cached_image_count || 0} 张）`);
+  } catch (e) {
+    showToast('导入排版失败：' + e.message);
+  }
 }
 
 async function loadSkeletons() {
