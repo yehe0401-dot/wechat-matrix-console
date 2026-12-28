@@ -29,9 +29,12 @@ from src.config import PREVIEW_DIR, is_dry_run
 from src.cover_gen import generate_article_cover, generate_square_cover
 from src.db import (
     create_draft,
+    get_cache,
+    get_draft,
     list_accounts,
     list_drafts,
     list_topics,
+    set_cache,
     update_draft_push_status,
 )
 from src.fetcher import fetch_all_hot_topics
@@ -73,6 +76,10 @@ def _download_image_to_previews(url: str, prefix: str = "ext") -> str:
     h = hashlib.md5(clean.encode("utf-8")).hexdigest()[:12]
     fname = f"{prefix}_{h}.jpg"
     out_path = PREVIEW_DIR / fname
+    try:
+        set_cache(f"img_src:{fname}", clean, 90 * 86400)
+    except Exception:
+        pass
     if out_path.exists() and out_path.stat().st_size > 2000:
         return f"/previews/{fname}"
     try:
@@ -249,6 +256,23 @@ def ingest_external_written_article(payload: dict[str, Any]) -> dict[str, Any]:
                 subtitle="原创专栏 · 实时观察",
             )
         cover_url = f"/previews/{cover_fname}"
+        try:
+            set_cache(
+                f"cov_meta:{cover_fname}",
+                json.dumps(
+                    {
+                        "bg_url": cover_input or (cached_imgs[0] if cached_imgs else ""),
+                        "role": role,
+                        "title": title[:24],
+                        "account_name": account["name"],
+                        "theme_style": theme_style,
+                    },
+                    ensure_ascii=False,
+                ),
+                90 * 86400,
+            )
+        except Exception:
+            pass
     except Exception:
         cover_url = cover_bg_local if cover_bg_local.startswith("/previews/") else ""
 
@@ -347,6 +371,157 @@ def ingest_external_written_article(payload: dict[str, Any]) -> dict[str, Any]:
         "status": "pending",
         "message": f"已完成公众号杂志排版并存入待推草稿队列（#{updated['id']}，{account['name']}），等待 agy 或人工一键推送微信草稿箱。",
     }
+
+
+def _crop_real_cover_image(bg_disk: Path, cover_disk: Path, role: str) -> None:
+    src_img = ImageOps.exif_transpose(Image.open(bg_disk)).convert("RGB")
+    sw, sh = src_img.size
+    if role == "sub":
+        side = min(sw, sh)
+        left = (sw - side) // 2
+        top = max(0, int((sh - side) * 0.22))
+        cropped = src_img.crop((left, top, left + side, min(sh, top + side))).resize((500, 500), Image.Resampling.LANCZOS)
+    else:
+        CW, CH = 900, 383
+        target_r = CW / CH
+        if (sw / sh) < target_r:
+            nh = int(sw / target_r)
+            top = max(0, min(sh - nh, int((sh - nh) * 0.08)))
+            cropped = src_img.crop((0, top, sw, top + nh)).resize((CW, CH), Image.Resampling.LANCZOS)
+        else:
+            nw = int(sh * target_r)
+            left = (sw - nw) // 2
+            cropped = src_img.crop((left, 0, left + nw, sh)).resize((CW, CH), Image.Resampling.LANCZOS)
+    cover_disk.parent.mkdir(parents=True, exist_ok=True)
+    cropped.save(cover_disk, format="JPEG", quality=92, optimize=True)
+
+
+def render_draft_preview_live(draft_id: int) -> str:
+    """Dynamically render a draft preview HTML from DB (100% immune to Cloud Run ephemeral disk resets)."""
+    draft = get_draft(draft_id)
+    if not draft:
+        raise ValueError(f"草稿 #{draft_id} 不存在")
+    md_raw = str(draft.get("markdown") or "")
+    theme_style = str(draft.get("theme_style") or "ocean_blue")
+    acct_name = str(draft.get("account_name") or "公众号")
+    role = str(draft.get("article_role") or "main")
+    cover_url = str(draft.get("cover_file") or "")
+
+    # Auto-repair legacy drafts whose markdown had bare `[http://...jpg]` or whose cached images were wiped on restart
+    md_fixed, cached_imgs = _cache_markdown_images(md_raw)
+    html_out = str(draft.get("html_content") or "")
+    if not html_out or re.search(r"\[https?://[^\]]+\.(?:jpg|jpeg|png|webp)", md_raw, re.I) or "<img" not in html_out and cached_imgs:
+        html_out, _ = markdown_to_wechat_html_with_stats(
+            md_fixed,
+            theme_key=theme_style,
+            account_name=acct_name,
+            aigc_disclosure=False,
+        )
+
+    # Ensure cover file exists on disk (re-crop from first real photo or regenerate if missing after Cloud Run restart)
+    if cover_url.startswith("/previews/"):
+        cov_name = cover_url.split("/previews/", 1)[1]
+        cov_path = PREVIEW_DIR / cov_name
+        if not cov_path.exists():
+            recover_preview_asset(cov_name)
+    elif cached_imgs:
+        cover_url = cached_imgs[0]
+
+    standalone = build_standalone_preview_page(
+        title=str(draft.get("title") or ""),
+        digest=str(draft.get("digest") or ""),
+        account_name=acct_name,
+        wechat_html=html_out,
+        cover_url=cover_url,
+        theme_key=theme_style,
+        article_role=role,
+        author_comments=draft.get("author_comments") or [],
+        schedule_slot=str(draft.get("schedule_slot") or ""),
+    )
+    # When served at /api/drafts/{id}/preview, keep /previews/... absolute so images resolve cleanly!
+    return standalone
+
+
+def recover_preview_asset(filename: str) -> Path | None:
+    """Serve existing preview file or dynamically rebuild missing HTML/cover/image after Cloud Run restart."""
+    safe_name = Path(filename).name
+    if not safe_name or safe_name != filename:
+        return None
+    target = (PREVIEW_DIR / safe_name).resolve()
+    if target.parent != PREVIEW_DIR.resolve():
+        return None
+    if target.exists() and target.stat().st_size > 100:
+        return target
+
+    # 1. Missing standalone HTML preview (`draft_<id>_*.html`)
+    m_html = re.match(r"^draft_(\d+)_.*\.html$", safe_name)
+    if m_html:
+        try:
+            html_txt = render_draft_preview_live(int(m_html.group(1)))
+            target.write_text(html_txt, encoding="utf-8")
+            return target
+        except Exception:
+            return None
+
+    # 2. Missing cached external image (`webimg_*.jpg` / `covbg_*.jpg` / `ext_*.jpg`)
+    if re.match(r"^(webimg|covbg|ext)_[a-f0-9]+\.jpg$", safe_name):
+        orig_url = (get_cache(f"img_src:{safe_name}") or "").strip()
+        if orig_url:
+            _download_image_to_previews(orig_url, prefix=safe_name.split("_", 1)[0])
+            if target.exists():
+                return target
+        return None
+
+    # 3. Missing cover JPG (`cover_*.jpg`)
+    if re.match(r"^cover_.*\.jpg$", safe_name):
+        meta_raw = get_cache(f"cov_meta:{safe_name}")
+        meta: dict[str, Any] = {}
+        if meta_raw:
+            try:
+                meta = json.loads(meta_raw)
+            except Exception:
+                meta = {}
+        if not meta:
+            # Find matching draft in DB by cover_file
+            for d in list_drafts(limit=120):
+                if str(d.get("cover_file") or "") == f"/previews/{safe_name}":
+                    md_fixed, imgs = _cache_markdown_images(str(d.get("markdown") or ""))
+                    meta = {
+                        "bg_url": imgs[0] if imgs else "",
+                        "role": d.get("article_role") or "main",
+                        "title": str(d.get("title") or "")[:24],
+                        "account_name": str(d.get("account_name") or "公众号"),
+                        "theme_style": str(d.get("theme_style") or "ocean_blue"),
+                    }
+                    break
+        if meta:
+            bg_ref = str(meta.get("bg_url") or "")
+            bg_local = _download_image_to_previews(bg_ref, prefix="covbg") if bg_ref.startswith(("http://", "https://")) else bg_ref
+            bg_disk = (PREVIEW_DIR / bg_local.split("/previews/", 1)[1]) if bg_local.startswith("/previews/") else None
+            if bg_disk and not bg_disk.exists():
+                recover_preview_asset(bg_disk.name)
+            try:
+                if bg_disk and bg_disk.exists():
+                    _crop_real_cover_image(bg_disk, target, str(meta.get("role") or "main"))
+                elif str(meta.get("role") or "main") == "sub":
+                    generate_square_cover(
+                        title=str(meta.get("title") or "次条精选"),
+                        account_name=str(meta.get("account_name") or "公众号"),
+                        target_path=target,
+                        theme_key=str(meta.get("theme_style") or "ocean_blue"),
+                    )
+                else:
+                    generate_article_cover(
+                        title=str(meta.get("title") or "深度观察"),
+                        account_name=str(meta.get("account_name") or "公众号"),
+                        target_path=target,
+                        theme_key=str(meta.get("theme_style") or "ocean_blue"),
+                    )
+                if target.exists():
+                    return target
+            except Exception:
+                return None
+    return None
 
 
 # ---------------- MCP Streamable HTTP (JSON-RPC 2.0) ----------------

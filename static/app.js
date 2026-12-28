@@ -1825,7 +1825,7 @@ function renderDrafts() {
       ${d.recipe_note ? `<div style="font-size:11.5px;color:var(--text-3);background:var(--surface-soft);padding:6px 9px;border-radius:8px;border:1px solid var(--line)">${esc(d.recipe_note)}</div>` : ''}
       ${d.error_msg ? `<div style="font-size:12px;color:var(--red)">${esc(d.error_msg)}</div>` : ''}
       <div class="form-row draft-actions" style="margin-top:auto;padding-top:4px;gap:6px">
-        ${d.preview_file ? `<a class="btn btn-sm btn-soft" href="${esc(d.preview_file)}" target="_blank">打开预览</a>` : ''}
+        ${(d.preview_file || !window.STATIC_SNAPSHOT_MODE) ? `<a class="btn btn-sm btn-soft" href="${esc(window.STATIC_SNAPSHOT_MODE ? d.preview_file : `/api/drafts/${d.id}/preview`)}" target="_blank">打开预览</a>` : ''}
         <button class="btn btn-sm btn-soft" onclick="openEditDraftModal(${d.id})">改内容</button>
         <button class="btn btn-sm btn-soft" onclick="openRegenerateModal(${d.id})">重新生成</button>
         <button class="btn btn-sm btn-primary" onclick="pushDraft(${d.id})">推送到草稿箱</button>

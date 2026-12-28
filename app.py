@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from contextlib import asynccontextmanager
@@ -11,7 +12,7 @@ import uvicorn
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -80,7 +81,14 @@ from src.db import (
 )
 from src.fetcher import fetch_all_hot_topics
 from src.formatter import THEMES, build_standalone_preview_page, markdown_to_wechat_html, markdown_to_wechat_html_with_stats
-from src.mcp_bridge import MCP_TOOLS_SCHEMA, handle_mcp_jsonrpc, ingest_external_written_article, verify_mcp_auth
+from src.mcp_bridge import (
+    MCP_TOOLS_SCHEMA,
+    handle_mcp_jsonrpc,
+    ingest_external_written_article,
+    recover_preview_asset,
+    render_draft_preview_live,
+    verify_mcp_auth,
+)
 from src.wechat_draft import (
     batch_generate_and_push,
     cook_and_dispatch_order,
@@ -198,9 +206,32 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="WeChat Matrix Console", version="3.0.0", lifespan=lifespan)
 
-app.mount("/previews", StaticFiles(directory=str(PREVIEW_DIR)), name="previews")
 app.mount("/assets", StaticFiles(directory=str(ASSETS_DIR)), name="assets")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+@app.get("/previews/{filename}", include_in_schema=False)
+async def serve_preview_asset(filename: str):
+    path = await asyncio.to_thread(recover_preview_asset, filename)
+    if not path or not path.exists():
+        raise HTTPException(status_code=404, detail="预览文件不存在或已过期")
+    return FileResponse(str(path), headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/drafts/{draft_id}/preview", include_in_schema=False)
+async def api_draft_preview_live(draft_id: int) -> HTMLResponse:
+    try:
+        html_txt = await asyncio.to_thread(render_draft_preview_live, draft_id)
+        # Ensure relative preview image paths resolve cleanly under /api/drafts/{id}/preview
+        html_fixed = re.sub(
+            r'(<img\b[^>]*\bsrc=["\'])(?!https?://|/|data:)([^"\']+)(["\'])',
+            r"\1/previews/\2\3",
+            html_txt,
+            flags=re.I,
+        )
+        return HTMLResponse(content=html_fixed, headers={"Cache-Control": "no-store"})
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 class SettingsUpdateIn(BaseModel):
