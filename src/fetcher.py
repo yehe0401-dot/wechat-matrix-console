@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import re
-from datetime import datetime
+import time
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import quote
 import httpx
@@ -437,10 +439,367 @@ async def _fetch_zhihu_topsearch_once_daily(client: httpx.AsyncClient) -> tuple[
         return {"source": src_name, "ok": False, "count": 0, "note": f"{str(exc)[:30]}（今日不再重试）"}, []
 
 
+ITHOME_AD_KEYWORDS = (
+    "大促",
+    "领券",
+    "低过多多",
+    "券后",
+    "立减",
+    "包邮",
+    "京东京造",
+    "卤蛋",
+    "咸蛋",
+    "好价",
+    "元起：",
+    "元入手",
+    "直降",
+    "补贴后",
+    "天猫超市",
+    "拼多多百亿补贴",
+)
+
+
+def _extract_first_img_from_html(raw: str) -> str:
+    if not raw:
+        return ""
+    m = re.search(r'<img[^>]+src=["\']([^"\']+)["\']', raw, re.I)
+    return _fix_img(m.group(1)) if m else ""
+
+
+def _fmt_rss_time(pub_date: str) -> str:
+    if not pub_date:
+        return "早间"
+    m = re.search(r"(\d{2}:\d{2})", pub_date)
+    return m.group(1) if m else "早间"
+
+
+async def _fetch_36kr_morning(client: httpx.AsyncClient) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """36Kr 《8点1氪》 + 早间商业科技深度 & 快讯 (public web gateway)."""
+    src_name = "36氪·8点1氪"
+    ts = int(time.time() * 1000)
+    items: list[dict[str, Any]] = []
+    seen_titles: set[str] = set()
+    try:
+        r_news, r_flash = await asyncio.gather(
+            client.post(
+                "https://gateway.36kr.com/api/mis/nav/ifm/subNav/flow",
+                headers=HEADERS,
+                json={
+                    "partner_id": "web",
+                    "timestamp": ts,
+                    "param": {"subnavType": 1, "subnavNick": "web_news", "pageSize": 25, "pageEvent": 0, "siteId": 1, "platformId": 2},
+                },
+                timeout=8.0,
+            ),
+            client.post(
+                "https://gateway.36kr.com/api/mis/nav/newsflash/flow",
+                headers=HEADERS,
+                json={
+                    "partner_id": "web",
+                    "timestamp": ts,
+                    "param": {"pageSize": 18, "pageEvent": 0, "siteId": 1, "platformId": 2},
+                },
+                timeout=8.0,
+            ),
+            return_exceptions=True,
+        )
+
+        morning_hits: list[dict[str, Any]] = []
+        regular_hits: list[dict[str, Any]] = []
+
+        if not isinstance(r_news, Exception) and r_news.status_code == 200:
+            for row in ((r_news.json().get("data") or {}).get("itemList") or []):
+                tm = row.get("templateMaterial") or row
+                title = (tm.get("widgetTitle") or "").strip()
+                if not title or title in seen_titles:
+                    continue
+                seen_titles.add(title)
+                iid = tm.get("itemId") or row.get("itemId") or ""
+                summary = _strip_html(tm.get("summary") or tm.get("widgetContent") or "")
+                img = _fix_img(tm.get("widgetImage") or "")
+                pub_ms = tm.get("publishTime") or 0
+                pub_tag = "8点1氪" if ("8点1氪" in title or "早报" in title) else "深度资讯"
+                if pub_ms:
+                    try:
+                        dt = datetime.fromtimestamp(int(pub_ms) / 1000, tz=timezone(timedelta(hours=8)))
+                        pub_tag = f"{'8点1氪 · ' if '8点1氪' in title else ''}{dt.strftime('%H:%M')}"
+                    except Exception:
+                        pass
+                rec = {
+                    "title": title,
+                    "platform_pool": "知乎",
+                    "source_name": src_name,
+                    "source_url": f"https://36kr.com/p/{iid}" if iid else "https://36kr.com",
+                    "cover_image": img,
+                    "raw_heat": pub_tag,
+                    "raw_excerpt": summary[:600],
+                    "board_rank": 1,
+                }
+                if "8点1氪" in title or "早报" in title or "氪星晚报" in title:
+                    morning_hits.append(rec)
+                else:
+                    regular_hits.append(rec)
+
+        if not isinstance(r_flash, Exception) and r_flash.status_code == 200:
+            for row in ((r_flash.json().get("data") or {}).get("itemList") or [])[:12]:
+                tm = row.get("templateMaterial") or row
+                title = (tm.get("widgetTitle") or "").strip()
+                if not title or title in seen_titles:
+                    continue
+                seen_titles.add(title)
+                iid = tm.get("itemId") or row.get("itemId") or ""
+                content = _strip_html(tm.get("widgetContent") or "")
+                pub_ms = tm.get("publishTime") or 0
+                pub_tag = "早间快讯"
+                if pub_ms:
+                    try:
+                        dt = datetime.fromtimestamp(int(pub_ms) / 1000, tz=timezone(timedelta(hours=8)))
+                        pub_tag = f"快讯 {dt.strftime('%H:%M')}"
+                    except Exception:
+                        pass
+                regular_hits.append({
+                    "title": title,
+                    "platform_pool": "知乎",
+                    "source_name": src_name,
+                    "source_url": f"https://36kr.com/newsflashes/{iid}" if iid else "https://36kr.com/newsflashes",
+                    "cover_image": "",
+                    "raw_heat": pub_tag,
+                    "raw_excerpt": content[:600],
+                    "board_rank": 1,
+                })
+
+        combined = (morning_hits + regular_hits)[:16]
+        for idx, it in enumerate(combined):
+            it["board_rank"] = idx + 1
+            items.append(it)
+        return {"source": src_name, "ok": len(items) > 0, "count": len(items), "note": "早间资讯·公开网页版"}, items
+    except Exception as exc:
+        return {"source": src_name, "ok": False, "count": 0, "note": str(exc)[:40]}, []
+
+
+async def _fetch_ithome_morning(client: httpx.AsyncClient) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """IT之家早报与科技要闻 (RSS + NewsNow, filters out e-commerce coupon ads)."""
+    src_name = "IT之家·早间科技"
+    items: list[dict[str, Any]] = []
+    seen_titles: set[str] = set()
+    morning_hits: list[dict[str, Any]] = []
+    regular_hits: list[dict[str, Any]] = []
+    try:
+        r_rss, r_nn = await asyncio.gather(
+            client.get("https://www.ithome.com/rss/", headers=HEADERS, timeout=8.0),
+            client.get("https://newsnow.busiyi.world/api/s?id=ithome&latest", headers=MOBILE_HEADERS, timeout=7.0),
+            return_exceptions=True,
+        )
+
+        if not isinstance(r_rss, Exception) and r_rss.status_code == 200 and "<rss" in r_rss.text:
+            try:
+                root = ET.fromstring(r_rss.text)
+                for node in root.findall(".//item"):
+                    title = (node.findtext("title") or "").strip()
+                    if not title or title in seen_titles:
+                        continue
+                    if any(k in title for k in ITHOME_AD_KEYWORDS):
+                        continue
+                    seen_titles.add(title)
+                    link = (node.findtext("link") or "").strip()
+                    desc_raw = node.findtext("description") or ""
+                    img = _extract_first_img_from_html(desc_raw)
+                    excerpt = _strip_html(desc_raw)[:600]
+                    pub_t = _fmt_rss_time(node.findtext("pubDate") or "")
+                    rec = {
+                        "title": title,
+                        "platform_pool": "知乎",
+                        "source_name": src_name,
+                        "source_url": link or "https://www.ithome.com",
+                        "cover_image": img,
+                        "raw_heat": "IT之家早报" if "早报" in title else f"科技 {pub_t}",
+                        "raw_excerpt": excerpt,
+                        "board_rank": 1,
+                    }
+                    if "早报" in title:
+                        morning_hits.append(rec)
+                    else:
+                        regular_hits.append(rec)
+            except Exception:
+                pass
+
+        if not isinstance(r_nn, Exception) and r_nn.status_code == 200:
+            try:
+                for r in (r_nn.json().get("items") or []):
+                    title = (r.get("title") or "").strip()
+                    if not title or title in seen_titles or any(k in title for k in ITHOME_AD_KEYWORDS):
+                        continue
+                    seen_titles.add(title)
+                    extra = r.get("extra") or {}
+                    rec = {
+                        "title": title,
+                        "platform_pool": "知乎",
+                        "source_name": src_name,
+                        "source_url": r.get("mobileUrl") or r.get("url") or "https://www.ithome.com",
+                        "cover_image": "",
+                        "raw_heat": "IT之家早报" if "早报" in title else str(extra.get("info") or "科技热闻")[:16],
+                        "raw_excerpt": _strip_html(extra.get("hover") or "")[:600],
+                        "board_rank": 1,
+                    }
+                    if "早报" in title:
+                        morning_hits.append(rec)
+                    else:
+                        regular_hits.append(rec)
+            except Exception:
+                pass
+
+        combined = (morning_hits + regular_hits)[:16]
+        for idx, it in enumerate(combined):
+            it["board_rank"] = idx + 1
+            items.append(it)
+        return {"source": src_name, "ok": len(items) > 0, "count": len(items), "note": "早间科技·去广告版"}, items
+    except Exception as exc:
+        return {"source": src_name, "ok": False, "count": 0, "note": str(exc)[:40]}, []
+
+
+async def _fetch_huxiu_morning(client: httpx.AsyncClient) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """虎嗅早报、深度商业观察与 24 小时快讯 (public RSS + moment API)."""
+    src_name = "虎嗅·早间深度"
+    items: list[dict[str, Any]] = []
+    seen_titles: set[str] = set()
+    morning_hits: list[dict[str, Any]] = []
+    regular_hits: list[dict[str, Any]] = []
+    try:
+        r_rss, r_mom = await asyncio.gather(
+            client.get("https://www.huxiu.com/rss/0.xml", headers=HEADERS, timeout=10.0),
+            client.get("https://moment-api.huxiu.com/web-v3/moment/feed?platform=www", headers=HEADERS, timeout=8.0),
+            return_exceptions=True,
+        )
+
+        if not isinstance(r_rss, Exception) and r_rss.status_code == 200 and "<rss" in r_rss.text:
+            try:
+                root = ET.fromstring(r_rss.text)
+                for node in root.findall(".//item")[:40]:
+                    title = (node.findtext("title") or "").strip()
+                    if not title or title in seen_titles:
+                        continue
+                    seen_titles.add(title)
+                    link = (node.findtext("link") or "").strip()
+                    desc_raw = node.findtext("description") or ""
+                    img = _extract_first_img_from_html(desc_raw)
+                    excerpt = _strip_html(desc_raw)[:600]
+                    pub_t = _fmt_rss_time(node.findtext("pubDate") or "")
+                    rec = {
+                        "title": title,
+                        "platform_pool": "知乎",
+                        "source_name": src_name,
+                        "source_url": link or "https://www.huxiu.com",
+                        "cover_image": img,
+                        "raw_heat": "虎嗅早报" if "早报" in title else f"深度 {pub_t}",
+                        "raw_excerpt": excerpt,
+                        "board_rank": 1,
+                    }
+                    if "早报" in title:
+                        morning_hits.append(rec)
+                    else:
+                        regular_hits.append(rec)
+            except Exception:
+                pass
+
+        if not isinstance(r_mom, Exception) and r_mom.status_code == 200:
+            try:
+                datalist = (((r_mom.json().get("data") or {}).get("moment_list") or {}).get("datalist")) or []
+                for m in datalist[:10]:
+                    content = _strip_html(m.get("content") or "")
+                    if not content:
+                        continue
+                    # First sentence as punchy headline
+                    parts = re.split(r"[。！？\n]", content, maxsplit=1)
+                    title = (parts[0] or content[:42]).strip()[:60]
+                    if not title or title in seen_titles:
+                        continue
+                    seen_titles.add(title)
+                    oid = m.get("object_id") or ""
+                    regular_hits.append({
+                        "title": title,
+                        "platform_pool": "知乎",
+                        "source_name": src_name,
+                        "source_url": f"https://www.huxiu.com/moment/{oid}.html" if oid else "https://www.huxiu.com/moment/",
+                        "cover_image": "",
+                        "raw_heat": "虎嗅24h",
+                        "raw_excerpt": content[:600],
+                        "board_rank": 1,
+                    })
+            except Exception:
+                pass
+
+        combined = (morning_hits + regular_hits)[:16]
+        for idx, it in enumerate(combined):
+            it["board_rank"] = idx + 1
+            items.append(it)
+        return {"source": src_name, "ok": len(items) > 0, "count": len(items), "note": "早间商业·深度+快讯"}, items
+    except Exception as exc:
+        return {"source": src_name, "ok": False, "count": 0, "note": str(exc)[:40]}, []
+
+
+async def _fetch_cls_morning(client: httpx.AsyncClient) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """财联社早间电报、热门头条与深度报道."""
+    src_name = "财联社·早间电报"
+    items: list[dict[str, Any]] = []
+    seen_titles: set[str] = set()
+    try:
+        r_hot, r_depth, r_tel = await asyncio.gather(
+            client.get("https://newsnow.busiyi.world/api/s?id=cls-hot&latest", headers=MOBILE_HEADERS, timeout=7.0),
+            client.get("https://newsnow.busiyi.world/api/s?id=cls-depth&latest", headers=MOBILE_HEADERS, timeout=7.0),
+            client.get("https://newsnow.busiyi.world/api/s?id=cls-telegraph&latest", headers=MOBILE_HEADERS, timeout=7.0),
+            return_exceptions=True,
+        )
+
+        morning_hits: list[dict[str, Any]] = []
+        regular_hits: list[dict[str, Any]] = []
+
+        for resp, tag in ((r_hot, "财联社头条"), (r_depth, "财联社深度"), (r_tel, "早间电报")):
+            if isinstance(resp, Exception) or resp.status_code != 200:
+                continue
+            try:
+                rows = resp.json().get("items") or []
+            except Exception:
+                continue
+            for r in rows[:10]:
+                title = (r.get("title") or "").strip()
+                if not title or title in seen_titles:
+                    continue
+                seen_titles.add(title)
+                extra = r.get("extra") or {}
+                rec = {
+                    "title": title,
+                    "platform_pool": "知乎",
+                    "source_name": src_name,
+                    "source_url": r.get("mobileUrl") or r.get("url") or "https://www.cls.cn/telegraph",
+                    "cover_image": "",
+                    "raw_heat": "财联社早报" if ("早报" in title or "盘前" in title) else tag,
+                    "raw_excerpt": _strip_html(extra.get("hover") or "")[:600],
+                    "board_rank": 1,
+                }
+                if "早报" in title or "盘前" in title or "九点" in title:
+                    morning_hits.append(rec)
+                else:
+                    regular_hits.append(rec)
+
+        combined = (morning_hits + regular_hits)[:16]
+        for idx, it in enumerate(combined):
+            it["board_rank"] = idx + 1
+            items.append(it)
+        return {"source": src_name, "ok": len(items) > 0, "count": len(items), "note": "早间财经·电报+深度"}, items
+    except Exception as exc:
+        return {"source": src_name, "ok": False, "count": 0, "note": str(exc)[:40]}, []
+
+
 async def fetch_all_hot_topics() -> dict[str, Any]:
     hot_api_base = get_hot_api_base()
     async with httpx.AsyncClient(follow_redirects=True, verify=False) as client:
         tasks = [
+            # 4 Dedicated Morning Briefing Sources (~08:00 public web feeds)
+            _fetch_36kr_morning(client),
+            _fetch_ithome_morning(client),
+            _fetch_huxiu_morning(client),
+            _fetch_cls_morning(client),
+            # Real-time Hot Channels (every 2 hours)
             _fetch_zhihu(client),
             _fetch_zhihu_topsearch_once_daily(client),
             _fetch_newsnow_source(client, "weibo", "微博", "微博热搜", limit=12),
@@ -453,7 +812,6 @@ async def fetch_all_hot_topics() -> dict[str, Any]:
             _fetch_toutiao(client),
             _fetch_newsnow_source(client, "tieba", "小红书", "贴吧热议", limit=10),
             _fetch_newsnow_source(client, "wallstreetcn-hot", "知乎", "商业财经", limit=10),
-            _fetch_newsnow_source(client, "ithome", "知乎", "科技数码", limit=10),
         ]
         if hot_api_base:
             tasks.append(_fetch_newsnow_source(client, "xiaohongshu", "小红书", "小红书热榜", limit=10))
@@ -468,4 +826,4 @@ async def fetch_all_hot_topics() -> dict[str, Any]:
         statuses.append(st)
         all_items.extend(arr)
 
-    return {"items": all_items, "sources": statuses, "mode": "multi_channel_12"}
+    return {"items": all_items, "sources": statuses, "mode": "morning4_plus_realtime"}

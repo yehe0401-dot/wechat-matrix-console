@@ -182,6 +182,67 @@ body.sidebar-collapsed .side-expand-btn { display: inline-flex; }
 .side-item.active .side-count { color: var(--accent); }
 
 .side-divider { height: 1px; background: var(--line); margin: 12px 8px; }
+.side-fold-btn {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 8px 10px; border-radius: 10px; font-size: 12px; font-weight: 700;
+  color: var(--text-2); background: rgba(15,23,42,0.03); border: 1px solid transparent;
+  transition: all .14s; text-align: left;
+}
+.side-fold-btn:hover { background: rgba(15,23,42,0.06); color: var(--text); }
+.side-fold-left { display: inline-flex; align-items: center; gap: 6px; }
+.side-fold-arrow { display: inline-block; width: 11px; font-size: 11px; color: var(--text-3); transition: transform .15s; }
+.side-fold-tag {
+  font-size: 10.5px; font-weight: 600; color: var(--text-3);
+  background: rgba(15,23,42,0.05); padding: 1px 7px; border-radius: 999px;
+}
+.side-fold-tag.active { background: var(--accent-soft); color: var(--accent); }
+.side-fold-body { margin-top: 6px; }
+.side-fold-body.collapsed { display: none; }
+
+/* Morning Briefing Collapsible Board */
+.morning-section {
+  background: linear-gradient(180deg, #fffdf8 0%, #ffffff 100%);
+  border: 1px solid rgba(217,119,6,0.22);
+  border-radius: var(--radius-xl);
+  box-shadow: 0 2px 12px rgba(217,119,6,0.06);
+  margin-bottom: 18px;
+  overflow: hidden;
+}
+.morning-section-head {
+  padding: 13px 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  background: linear-gradient(90deg, rgba(254,243,199,0.52), rgba(255,251,235,0.22));
+  border-bottom: 1px solid rgba(217,119,6,0.14);
+}
+.morning-section.is-collapsed .morning-section-head { border-bottom: none; }
+.morning-head-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.morning-badge-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 9px; border-radius: 999px;
+  font-size: 11px; font-weight: 700;
+  background: #d97706; color: #fff; letter-spacing: .02em;
+}
+.morning-title { font-size: 15px; font-weight: 700; color: var(--text); }
+.morning-sub { font-size: 12px; color: var(--text-3); }
+.morning-head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.morning-section-body { padding: 14px 16px 16px; }
+.morning-section.is-collapsed .morning-section-body { display: none; }
+.morning-board-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; align-items: start;
+}
+.realtime-section-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 4px 2px 12px; padding-top: 2px;
+}
+.realtime-section-title {
+  font-size: 13.5px; font-weight: 700; color: var(--text-2);
+  display: inline-flex; align-items: center; gap: 7px;
+}
+.realtime-live-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--green); box-shadow: 0 0 0 3px var(--green-soft);
+}
+.realtime-section-sub { font-size: 11.5px; color: var(--text-3); }
 .dryrun-box {
   margin: 12px 6px 0; padding: 10px 12px; border-radius: 12px;
   background: var(--surface); border: 1px solid var(--line);

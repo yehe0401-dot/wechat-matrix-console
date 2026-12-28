@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#f5f5f7">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <title>微信矩阵工作台 · 实时渠道与复盘</title>
-  <link rel="stylesheet" href="./static/styles.css?v=5.4">
+  <link rel="stylesheet" href="./static/styles.css?v=5.5">
 </head>
 <body>
   <!-- Top Horizontal Navigation Bar -->
@@ -89,17 +89,20 @@
   </div>
 
   <div class="app-shell">
-    <!-- Left Vertical Channel Sidebar (Visible on 实时信息流) -->
+    <!-- Left Vertical Sidebar: Morning Briefing + Collapsed Topic Basket Filter -->
     <aside class="side-col" id="leftSidebar">
       <div class="side-top-row">
-        <div class="side-group-title" style="padding:0">信息流渠道</div>
+        <div class="side-group-title" style="padding:0">早间资讯 · 8:00</div>
         <button class="side-collapse-btn" onclick="toggleSidebar()" title="收起侧边栏以获得更大横屏空间">« 收起</button>
       </div>
       <div id="channelSideList"></div>
 
       <div class="side-divider"></div>
-      <div class="side-group-title">母题交叉筛选</div>
-      <div id="basketSideList"></div>
+      <button type="button" class="side-fold-btn" id="basketFoldBtn" onclick="toggleBasketFold()">
+        <span class="side-fold-left"><span class="side-fold-arrow" id="basketFoldArrow">▸</span>母题交叉筛选</span>
+        <span class="side-fold-tag" id="basketFoldTag">已折叠</span>
+      </button>
+      <div id="basketSideList" class="side-fold-body collapsed"></div>
 
       <div class="side-divider"></div>
       <div class="dryrun-box" onclick="openSettingsModal()" title="点击配置演练模式 / Gemini API Key / 微信固定IP代理" style="cursor:pointer">
@@ -123,6 +126,7 @@
             <button type="button" class="m-mini-action" onclick="openAddTopicModal()">+录入</button>
           </div>
           <div class="m-subnav-tabs" id="mModeTabs">
+            <button type="button" class="m-tab-link" data-mode="morning" onclick="setViewMode('morning')">早间</button>
             <button type="button" class="m-tab-link active" data-mode="feed" onclick="setViewMode('feed')">推荐</button>
             <button type="button" class="m-tab-link" data-mode="board" onclick="setViewMode('board')">榜单</button>
             <button type="button" class="m-tab-link" data-mode="wide" onclick="setViewMode('wide')">宽卡</button>
@@ -150,6 +154,7 @@
           </div>
           <div class="form-row">
             <div class="segmented" id="viewModeToggle">
+              <button class="seg-btn" data-mode="morning" onclick="setViewMode('morning')">早间资讯</button>
               <button class="seg-btn" data-mode="feed" onclick="setViewMode('feed')">双列图贴</button>
               <button class="seg-btn active" data-mode="board" onclick="setViewMode('board')">渠道卡片墙</button>
               <button class="seg-btn" data-mode="wide" onclick="setViewMode('wide')">横屏图文宽卡</button>
@@ -308,7 +313,7 @@
 
   <div id="toast" class="toast"></div>
 
-  <script src="./static/views_review.js?v=5.4"></script>
-  <script src="./static/app.js?v=5.4"></script>
+  <script src="./static/views_review.js?v=5.5"></script>
+  <script src="./static/app.js?v=5.5"></script>
 </body>
 </html>

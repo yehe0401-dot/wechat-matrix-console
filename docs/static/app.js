@@ -1,6 +1,21 @@
 /* 微信矩阵工作台 v3.0 主逻辑 */
 
+const MORNING_CHANNELS = [
+  '36氪·8点1氪',
+  'IT之家·早间科技',
+  '虎嗅·早间深度',
+  '财联社·早间电报',
+];
+
+function isMorningChannel(ch) {
+  return MORNING_CHANNELS.includes(ch);
+}
+
 const CHANNEL_STYLE = {
+  '36氪·8点1氪': { color: '#2563eb', short: '36氪', pool: '知乎', morning: true },
+  'IT之家·早间科技': { color: '#059669', short: 'IT', pool: '知乎', morning: true },
+  '虎嗅·早间深度': { color: '#ea580c', short: '虎嗅', pool: '知乎', morning: true },
+  '财联社·早间电报': { color: '#dc2626', short: '财联', pool: '知乎', morning: true },
   '知乎热榜': { color: '#0066ff', short: '知乎', pool: '知乎' },
   '微博热搜': { color: '#e6162d', short: '微博', pool: '微博' },
   '少数派深度': { color: '#d7191a', short: '少数', pool: '小红书' },
@@ -22,6 +37,38 @@ const CHANNEL_STYLE = {
 };
 
 const CHANNEL_PROFILES = {
+  '36氪·8点1氪': {
+    short: '创投/科技/职场中产 · 每日8:00公开早报与深度商业',
+    gender: '男约 62% / 女约 38%（互联网与商业从业者为主）',
+    age: '25-42 岁创业者、投资人、大厂及职场骨干',
+    city: '高度集中北上广深、杭州、南京、苏州等一二线城市',
+    focus: '《8点1氪》晨间必读、AI/科技巨头动向、融资商业拆解与消费趋势',
+    us_benchmark: '对标美区：TechCrunch + Morning Brew（每日晨间商业科技精选）',
+  },
+  'IT之家·早间科技': {
+    short: '男85%+ · 18-38岁 · 科技数码/AI/汽车/芯片早报',
+    gender: '男约 85-90%（硬核数码与科技从业者）',
+    age: '18-38 岁高校学生、工程师与数码消费主力',
+    city: '一二线与高校聚集城市活跃度最高',
+    focus: '每日早间科技要闻、手机/PC/新能源车发布、AI与国标新政（已去广告）',
+    us_benchmark: '对标美区：The Verge + Ars Technica（高密度科技与硬件产业新闻）',
+  },
+  '虎嗅·早间深度': {
+    short: '男女6:4 · 26-45岁 · 商业深挖/产业复盘/消费观察',
+    gender: '男约 60% / 女约 40%',
+    age: '26-45 岁企业中高层、商业分析师与内容创作者',
+    city: '一二线商业核心城市为主',
+    focus: '虎嗅早报、24小时快讯、反常识商业深度拆解与行业周期洞察',
+    us_benchmark: '对标美区：Stratechery + Business Insider（观点犀利的商业产业深读）',
+  },
+  '财联社·早间电报': {
+    short: '男70%+ · 25-50岁 · 宏观政策/A股美股/盘前早报',
+    gender: '男约 70-78%（金融投资与企业决策人群）',
+    age: '25-50 岁投资者、高净值个人与行业研究者',
+    city: '北上广深及长三角、珠三角经济中心',
+    focus: '7×24小时电报快讯、盘前早报、政策央行表态与龙头公司重大公告',
+    us_benchmark: '对标美区：Bloomberg Terminal / Reuters Markets（高频财经快讯）',
+  },
   '百度热搜': {
     short: '男53%/女47% · 25-45岁 · 全线城市 · 搜索刚需',
     gender: '男约 53% / 女约 47%（相对均衡）',
@@ -149,6 +196,10 @@ function getChannelProfile(ch) {
 
 function normalizeChannel(sourceName) {
   const s = String(sourceName || '热榜').trim();
+  if (s === '36氪·8点1氪' || s.startsWith('36氪')) return '36氪·8点1氪';
+  if (s === 'IT之家·早间科技') return 'IT之家·早间科技';
+  if (s === '虎嗅·早间深度' || s.startsWith('虎嗅')) return '虎嗅·早间深度';
+  if (s === '财联社·早间电报' || s.startsWith('财联社')) return '财联社·早间电报';
   if (s.startsWith('腾讯·') || s === '腾讯深读') return '腾讯深读';
   if (s === 'IT之家科技' || s === '科技数码') return '科技数码';
   if (s === '华尔街商业' || s === '商业财经') return '商业财经';
@@ -187,7 +238,9 @@ const STATE = {
   draftDate: '',
   activeChannel: '',
   activeBasket: '',
-  viewMode: IS_MOBILE_INIT ? 'feed' : 'board', // 'feed' | 'board' | 'wide'
+  viewMode: IS_MOBILE_INIT ? 'feed' : 'board', // 'morning' | 'feed' | 'board' | 'wide'
+  basketCollapsed: true,
+  morningCollapsed: false,
   search: '',
   selectedIds: new Set(),
   expandedIds: new Set(),
@@ -402,19 +455,22 @@ function switchTab(tab) {
 
 function setViewMode(mode) {
   STATE.viewMode = mode;
+  if (mode === 'morning' && STATE.activeChannel && !isMorningChannel(STATE.activeChannel)) {
+    STATE.activeChannel = '';
+  }
   document.querySelectorAll('#viewModeToggle .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
   document.querySelectorAll('#mModeTabs .m-tab-link').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
   syncMobileHeader();
+  renderSidebar();
   renderStream();
 }
 
 function selectChannel(ch) {
   STATE.activeChannel = ch;
   const isMob = window.matchMedia && window.matchMedia('(max-width: 900px)').matches;
-  if (ch && STATE.viewMode === 'board' && !isMob) {
-    // Desktop: clicking a specific channel switches naturally to widescreen landscape view
+  if (ch && !isMob) {
     STATE.viewMode = 'wide';
-  } else if (!ch && !isMob && STATE.viewMode !== 'feed') {
+  } else if (!ch && !isMob && STATE.viewMode !== 'feed' && STATE.viewMode !== 'morning') {
     STATE.viewMode = 'board';
   }
   document.querySelectorAll('#viewModeToggle .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === STATE.viewMode));
@@ -422,6 +478,36 @@ function selectChannel(ch) {
   syncMobileHeader();
   renderSidebar();
   renderStream();
+}
+
+function toggleBasketFold() {
+  STATE.basketCollapsed = !STATE.basketCollapsed;
+  renderSidebar();
+}
+
+function toggleMorningFold() {
+  STATE.morningCollapsed = !STATE.morningCollapsed;
+  try { localStorage.setItem('wmc_morning_collapsed', STATE.morningCollapsed ? '1' : '0'); } catch (_) {}
+  renderStream();
+}
+
+function selectMorningTopForCompose() {
+  const picked = [];
+  MORNING_CHANNELS.forEach(ch => {
+    const list = STATE.allTopics
+      .filter(t => normalizeChannel(t.source_name) === ch)
+      .sort(compareTopicRank);
+    if (list.length) {
+      picked.push(list[0].id);
+      STATE.selectedIds.add(list[0].id);
+    }
+  });
+  if (!picked.length) {
+    showToast('暂未抓到早间资讯，请先点“刷新全网实时热榜”');
+    return;
+  }
+  updateTray();
+  openDispatchModal(picked);
 }
 
 function selectBasket(b) {
@@ -448,6 +534,9 @@ function restoreSidebarState() {
   try {
     if (localStorage.getItem('wmc_sidebar_collapsed') === '1') {
       document.body.classList.add('sidebar-collapsed');
+    }
+    if (localStorage.getItem('wmc_morning_collapsed') === '1') {
+      STATE.morningCollapsed = true;
     }
   } catch (_) {}
 }
@@ -683,15 +772,17 @@ function renderSidebar() {
   const chList = document.getElementById('channelSideList');
   const bList = document.getElementById('basketSideList');
   const total = STATE.allTopics.length;
-  const chNames = Object.keys(STATE.channelCounts).sort((a, b) => (STATE.channelCounts[b] || 0) - (STATE.channelCounts[a] || 0));
+  const morningTotal = MORNING_CHANNELS.reduce((acc, ch) => acc + (STATE.channelCounts[ch] || 0), 0);
+  const realtimeTotal = Math.max(0, total - morningTotal);
 
+  // Left sidebar: Morning Briefing board controls (old 12-channel vertical list removed per user request)
   chList.innerHTML = `
-    <button class="side-item ${!STATE.activeChannel ? 'active' : ''}" onclick="selectChannel('')">
-      <span class="side-dot" style="background:var(--accent)"></span>
-      <span class="side-label">全部渠道看板</span>
-      <span class="side-count">${total}</span>
+    <button class="side-item ${!STATE.activeChannel && STATE.viewMode === 'morning' ? 'active' : ''}" onclick="STATE.activeChannel='';setViewMode('morning')">
+      <span class="side-dot" style="background:#d97706"></span>
+      <span class="side-label">全部早间资讯</span>
+      <span class="side-count">${morningTotal}</span>
     </button>
-    ${chNames.map(name => {
+    ${MORNING_CHANNELS.map(name => {
       const m = getChannelMeta(name);
       return `
         <button class="side-item ${STATE.activeChannel === name ? 'active' : ''}" onclick="selectChannel('${escAttr(name)}')">
@@ -700,25 +791,51 @@ function renderSidebar() {
           <span class="side-count">${STATE.channelCounts[name] || 0}</span>
         </button>`;
     }).join('')}
+    <div style="height:6px"></div>
+    <button class="side-item ${!STATE.activeChannel && STATE.viewMode !== 'morning' ? 'active' : ''}" onclick="STATE.activeChannel='';setViewMode('board')">
+      <span class="side-dot" style="background:var(--green)"></span>
+      <span class="side-label">全部实时热榜</span>
+      <span class="side-count">${realtimeTotal}</span>
+    </button>
   `;
 
+  // Topic Basket Cross-Filter: retained and collapsed by default
   const baskets = ['社会民生', '科技趋势', '消费生活', '职场商业', '家庭教育', '婚恋关系'];
-  bList.innerHTML = baskets.map(b => `
-    <button class="side-item ${STATE.activeBasket === b ? 'active' : ''}" onclick="selectBasket('${escAttr(b)}')">
-      <span class="side-dot" style="background:${BASKET_COLORS[b] || '#64748b'}"></span>
-      <span class="side-label">${esc(b)}</span>
-      <span class="side-count">${STATE.basketCounts[b] || 0}</span>
-    </button>
-  `).join('');
+  const foldArrow = document.getElementById('basketFoldArrow');
+  const foldTag = document.getElementById('basketFoldTag');
+  if (foldArrow) foldArrow.textContent = STATE.basketCollapsed ? '▸' : '▾';
+  if (foldTag) {
+    if (STATE.activeBasket) {
+      foldTag.textContent = STATE.activeBasket;
+      foldTag.classList.add('active');
+    } else {
+      foldTag.textContent = STATE.basketCollapsed ? '已折叠' : `${baskets.length}类`;
+      foldTag.classList.remove('active');
+    }
+  }
+  if (bList) {
+    bList.classList.toggle('collapsed', STATE.basketCollapsed);
+    bList.innerHTML = baskets.map(b => `
+      <button class="side-item ${STATE.activeBasket === b ? 'active' : ''}" onclick="selectBasket('${escAttr(b)}')">
+        <span class="side-dot" style="background:${BASKET_COLORS[b] || '#64748b'}"></span>
+        <span class="side-label">${esc(b)}</span>
+        <span class="side-count">${STATE.basketCounts[b] || 0}</span>
+      </button>
+    `).join('');
+  }
 
-  // Mobile horizontal swipeable channel & basket pill bars
+  // Mobile horizontal swipeable channel & basket pill bars (Morning 4 first, then realtime)
+  const realtimeNames = Object.keys(STATE.channelCounts)
+    .filter(c => !isMorningChannel(c))
+    .sort((a, b) => (STATE.channelCounts[b] || 0) - (STATE.channelCounts[a] || 0));
   const mChBar = document.getElementById('mobileChannelBar');
   if (mChBar) {
     mChBar.innerHTML = `
-      <button type="button" class="m-chip ${!STATE.activeChannel ? 'active' : ''}" onclick="selectChannel('')">全部 ${total}</button>
-      ${chNames.map(name => {
+      <button type="button" class="m-chip ${!STATE.activeChannel && STATE.viewMode === 'morning' ? 'active' : ''}" onclick="STATE.activeChannel='';setViewMode('morning')">早间 ${morningTotal}</button>
+      <button type="button" class="m-chip ${!STATE.activeChannel && STATE.viewMode !== 'morning' ? 'active' : ''}" onclick="selectChannel('')">全部 ${total}</button>
+      ${[...MORNING_CHANNELS, ...realtimeNames].map(name => {
         const m = getChannelMeta(name);
-        const shortLbl = name.length > 4 ? m.short : name;
+        const shortLbl = name.length > 5 ? m.short : name;
         return `<button type="button" class="m-chip ${STATE.activeChannel === name ? 'active' : ''}" onclick="selectChannel('${escAttr(name)}')">
           <span class="m-chip-dot" style="background:${m.color}"></span>${esc(shortLbl)}
         </button>`;
@@ -735,34 +852,48 @@ function renderSidebar() {
 }
 
 function renderStream() {
-  const filtered = getFilteredTopics();
+  const filteredAll = getFilteredTopics();
+  const filtered = (STATE.viewMode === 'morning' && !STATE.activeChannel)
+    ? filteredAll.filter(x => isMorningChannel(normalizeChannel(x.source_name)))
+    : filteredAll;
   const heading = document.getElementById('streamHeading');
   const sub = document.getElementById('streamSub');
   const strip = document.getElementById('streamSummaryStrip');
   const container = document.getElementById('streamContainer');
 
   const chCount = Object.keys(STATE.channelCounts).length;
+  const morningCount = filteredAll.filter(x => isMorningChannel(normalizeChannel(x.source_name))).length;
   const imgCount = filtered.filter(x => x.cover_image).length;
   const highScore = filtered.filter(x => Number(x.weight_score || 0) >= 85).length;
 
-  heading.textContent = STATE.activeChannel ? `${STATE.activeChannel}` : '全渠道实时看板';
-  sub.textContent = STATE.activeBasket
-    ? `当前母题筛选：${STATE.activeBasket} · 共 ${filtered.length} 条真实内容`
-    : `覆盖 ${chCount} 个实时渠道，共 ${filtered.length} 条内容，点击左侧渠道可切换横屏图文宽卡`;
+  if (STATE.activeChannel) {
+    heading.textContent = STATE.activeChannel;
+  } else if (STATE.viewMode === 'morning') {
+    heading.textContent = '早间资讯爬取看板（每日 8:00）';
+  } else {
+    heading.textContent = '全渠道实时看板';
+  }
+  sub.textContent = STATE.viewMode === 'morning'
+    ? `聚焦 36氪《8点1氪》、IT之家、虎嗅、财联社公开网页版早间内容 · 共 ${filtered.length} 条，支持一键合写深度早报`
+    : (STATE.activeBasket
+      ? `当前母题筛选：${STATE.activeBasket} · 共 ${filtered.length} 条真实内容`
+      : `早间 4 大深度源（可折叠）+ ${Math.max(0, chCount - 4)} 个实时热榜渠道，共 ${filtered.length} 条内容`);
 
   strip.innerHTML = `
-    <div class="metric-card"><div class="metric-label">在线信息流渠道</div><div class="metric-val">${chCount}</div><div class="metric-sub">多源并发抓取 · 故障隔离</div></div>
-    <div class="metric-card"><div class="metric-label">当前展示素材</div><div class="metric-val">${filtered.length}</div><div class="metric-sub">含高清封面 ${imgCount} 条</div></div>
-    <div class="metric-card"><div class="metric-label">高潜力选题 (≥85)</div><div class="metric-val" style="color:var(--green)">${highScore}</div><div class="metric-sub up">可直接派号或合写</div></div>
+    <div class="metric-card"><div class="metric-label">早间资讯源 (8:00)</div><div class="metric-val" style="color:#d97706">${morningCount}</div><div class="metric-sub">36氪 / IT之家 / 虎嗅 / 财联社</div></div>
+    <div class="metric-card"><div class="metric-label">当前展示素材</div><div class="metric-val">${filtered.length}</div><div class="metric-sub">在线 ${chCount} 渠道 · 含图 ${imgCount} 条</div></div>
+    <div class="metric-card"><div class="metric-label">高潜力选题 (≥85)</div><div class="metric-val" style="color:var(--green)">${highScore}</div><div class="metric-sub up">可直接派号或合写深度稿</div></div>
     <div class="metric-card"><div class="metric-label">复盘联动</div><div class="metric-val" style="font-size:16px;padding-top:4px"><a href="javascript:void(0)" onclick="switchTab('analytics')">本号完读</a> · <a href="javascript:void(0)" style="color:var(--purple)" onclick="switchTab('benchmark')">对标爆文</a></div><div class="metric-sub">顶部横列随时切换复盘</div></div>
   `;
 
   if (!filtered.length) {
-    container.innerHTML = '<div class="panel empty-state">当前筛选下暂无素材，可点击右上角“同步全网实时热榜”或清除筛选条件。</div>';
+    container.innerHTML = '<div class="panel empty-state">当前筛选下暂无素材，可点击“刷新全网实时热榜”或清除筛选条件。</div>';
     return;
   }
 
-  if (STATE.viewMode === 'feed') {
+  if (STATE.viewMode === 'morning' && !STATE.activeChannel) {
+    renderMorningDedicatedBoard(container, filtered);
+  } else if (STATE.viewMode === 'feed') {
     renderMobileFeed(container, filtered);
   } else if (STATE.viewMode === 'board' && !STATE.activeChannel) {
     renderChannelBoard(container, filtered);
@@ -855,94 +986,171 @@ function compareTopicRank(a, b) {
   return Number(b.weight_score || 0) - Number(a.weight_score || 0);
 }
 
-function renderChannelBoard(container, items) {
+function buildChannelCardHtml(ch, list) {
+  const sorted = [...list].sort(compareTopicRank);
+  const meta = getChannelMeta(ch);
+  const prof = getChannelProfile(ch);
+  const lead = sorted[0];
+  const rest = sorted.slice(1, 15);
+  const leadSum = (lead.fact_summary || lead.comment_summary || '').slice(0, 90);
+  const leadSub = getSubOutlet(lead.source_name);
+  const leadSelected = STATE.selectedIds.has(lead.id);
+
+  return `
+    <article class="channel-card">
+      <div class="ch-head">
+        <div class="ch-head-left">
+          <div class="ch-badge" style="background:${meta.color}">${esc(meta.short.slice(0,2))}</div>
+          <div>
+            <div class="ch-name">${esc(ch)}</div>
+            <div class="ch-meta">共 ${sorted.length} 条 · 头条评分 ${lead.weight_score || 80}</div>
+          </div>
+        </div>
+        <button class="ch-more" onclick="selectChannel('${escAttr(ch)}')">横屏展开 →</button>
+      </div>
+
+      <div class="ch-persona-bar" onclick="openChannelProfileModal('${escAttr(ch)}')" title="点击查看完整用户属性与中美对照">
+        <span class="ch-persona-text"><b>用户属性：</b>${esc(prof.short)}</span>
+        <span class="ch-persona-link">画像</span>
+      </div>
+
+      <div class="ch-lead" onclick="openTopicDrawer(${lead.id})">
+        ${lead.cover_image
+          ? `<img class="ch-lead-img" referrerpolicy="no-referrer" src="${esc(lead.cover_image)}" loading="lazy" onerror="this.outerHTML='<div class=ch-lead-placeholder style=background:${meta.color}>${esc(meta.short)}</div>'">`
+          : `<div class="ch-lead-placeholder" style="background:${meta.color}">${esc(meta.short)}</div>`}
+        <div style="min-width:0">
+          <div class="ch-lead-title">${esc(lead.title)}</div>
+          <div class="ch-lead-sum">${esc(leadSum || '点击查看要点摘要、观点争议与切入角度')}</div>
+          <div class="ch-lead-foot" onclick="event.stopPropagation()">
+            <div style="display:flex;gap:4px;align-items:center;min-width:0;overflow:hidden">
+              <span class="tag tag-blue">${esc(lead.category_basket || '综合')}</span>
+              ${leadSub ? `<span class="sub-outlet">${esc(leadSub)}</span>` : ''}
+            </div>
+            <div style="display:flex;gap:4px;flex-shrink:0">
+              <button class="btn btn-xs ${leadSelected ? 'btn-dark' : 'btn-soft'}" onclick="toggleSelectTopic(${lead.id})">${leadSelected ? '已选' : '+合写'}</button>
+              <button class="btn btn-xs btn-primary" onclick="openDispatchModal([${lead.id}])">派号</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="ch-list">
+        ${rest.map((item, idx) => {
+          const expanded = STATE.expandedIds.has(item.id);
+          const selected = STATE.selectedIds.has(item.id);
+          const subOutlet = getSubOutlet(item.source_name);
+          return `
+            <div class="ch-row ${expanded ? 'expanded' : ''}" id="row-${item.id}">
+              <div class="ch-row-main">
+                <span class="ch-rank ${idx < 2 ? 'top' : ''}">${idx + 2}</span>
+                <div class="ch-row-body">
+                  <div class="ch-row-title" onclick="toggleRowExpand(${item.id})">${esc(item.title)}</div>
+                  <div class="ch-row-meta">
+                    <span class="tag">${esc(item.category_basket || '综合')}</span>
+                    ${item.is_live === false ? '<span class="sub-outlet">已下榜</span>' : ''}
+                    ${subOutlet ? `<span class="sub-outlet">${esc(subOutlet)}</span>` : ''}
+                    ${item.raw_heat && item.raw_heat !== '96阅读' ? `<span style="font-size:11px;color:var(--text-3)">${esc(item.raw_heat)}</span>` : ''}
+                    <div class="ch-row-actions">
+                      <button class="btn btn-xs btn-soft" onclick="openTopicDrawer(${item.id})">详情</button>
+                      <button class="btn btn-xs ${selected ? 'btn-dark' : 'btn-soft'}" onclick="toggleSelectTopic(${item.id})">${selected ? '已选' : '+合写'}</button>
+                      <button class="btn btn-xs btn-ghost-accent" onclick="openDispatchModal([${item.id}])">派号</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="ch-row-detail">${esc(item.fact_summary || item.comment_summary || '暂无额外摘要，点击“详情”查看全部切入角度。')}</div>
+            </div>`;
+        }).join('')}
+      </div>
+    </article>
+  `;
+}
+
+function renderMorningDedicatedBoard(container, items) {
   const groups = {};
   items.forEach(item => {
     const ch = normalizeChannel(item.source_name);
     if (!groups[ch]) groups[ch] = [];
     groups[ch].push(item);
   });
-  const ordered = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length);
-
-  container.innerHTML = `<div class="channel-board">${ordered.map(ch => {
-    const list = groups[ch].sort(compareTopicRank);
-    const meta = getChannelMeta(ch);
-    const prof = getChannelProfile(ch);
-    const lead = list[0];
-    const rest = list.slice(1, 15);
-    const leadSum = (lead.fact_summary || lead.comment_summary || '').slice(0, 90);
-    const leadSub = getSubOutlet(lead.source_name);
-    const leadSelected = STATE.selectedIds.has(lead.id);
-
-    return `
-      <article class="channel-card">
-        <div class="ch-head">
-          <div class="ch-head-left">
-            <div class="ch-badge" style="background:${meta.color}">${esc(meta.short.slice(0,2))}</div>
-            <div>
-              <div class="ch-name">${esc(ch)}</div>
-              <div class="ch-meta">共 ${list.length} 条 · 头条评分 ${lead.weight_score || 80}</div>
-            </div>
-          </div>
-          <button class="ch-more" onclick="selectChannel('${escAttr(ch)}')">横屏展开 →</button>
+  const ordered = MORNING_CHANNELS.filter(ch => groups[ch] && groups[ch].length);
+  container.innerHTML = `
+    <section class="morning-section">
+      <div class="morning-section-head">
+        <div class="morning-head-left">
+          <span class="morning-badge-pill">每日 8:00 早间资讯</span>
+          <span class="morning-title">36氪《8点1氪》· IT之家 · 虎嗅 · 财联社</span>
+          <span class="morning-sub">公开网页版直采，共 ${items.length} 条深度早间素材</span>
         </div>
-
-        <div class="ch-persona-bar" onclick="openChannelProfileModal('${escAttr(ch)}')" title="点击查看完整用户属性与中美对照">
-          <span class="ch-persona-text"><b>用户属性：</b>${esc(prof.short)}</span>
-          <span class="ch-persona-link">画像</span>
+        <div class="morning-head-actions">
+          <button class="btn btn-xs btn-primary" onclick="selectMorningTopForCompose()">一键合写今日深度早报</button>
+          <button class="btn btn-xs btn-soft" onclick="setViewMode('board')">切回全部实时看板</button>
         </div>
-
-        <div class="ch-lead" onclick="openTopicDrawer(${lead.id})">
-          ${lead.cover_image
-            ? `<img class="ch-lead-img" referrerpolicy="no-referrer" src="${esc(lead.cover_image)}" loading="lazy" onerror="this.outerHTML='<div class=ch-lead-placeholder style=background:${meta.color}>${esc(meta.short)}</div>'">`
-            : `<div class="ch-lead-placeholder" style="background:${meta.color}">${esc(meta.short)}</div>`}
-          <div style="min-width:0">
-            <div class="ch-lead-title">${esc(lead.title)}</div>
-            <div class="ch-lead-sum">${esc(leadSum || '点击查看要点摘要、观点争议与切入角度')}</div>
-            <div class="ch-lead-foot" onclick="event.stopPropagation()">
-              <div style="display:flex;gap:4px;align-items:center;min-width:0;overflow:hidden">
-                <span class="tag tag-blue">${esc(lead.category_basket || '综合')}</span>
-                ${leadSub ? `<span class="sub-outlet">${esc(leadSub)}</span>` : ''}
-              </div>
-              <div style="display:flex;gap:4px;flex-shrink:0">
-                <button class="btn btn-xs ${leadSelected ? 'btn-dark' : 'btn-soft'}" onclick="toggleSelectTopic(${lead.id})">${leadSelected ? '已选' : '+合写'}</button>
-                <button class="btn btn-xs btn-primary" onclick="openDispatchModal([${lead.id}])">派号</button>
-              </div>
-            </div>
-          </div>
+      </div>
+      <div class="morning-section-body">
+        <div class="morning-board-grid">
+          ${ordered.map(ch => buildChannelCardHtml(ch, groups[ch])).join('')}
         </div>
+      </div>
+    </section>
+  `;
+}
 
-        <div class="ch-list">
-          ${rest.map((item, idx) => {
-            const expanded = STATE.expandedIds.has(item.id);
-            const selected = STATE.selectedIds.has(item.id);
-            const subOutlet = getSubOutlet(item.source_name);
-            return `
-              <div class="ch-row ${expanded ? 'expanded' : ''}" id="row-${item.id}">
-                <div class="ch-row-main">
-                  <span class="ch-rank ${idx < 2 ? 'top' : ''}">${idx + 2}</span>
-                  <div class="ch-row-body">
-                    <div class="ch-row-title" onclick="toggleRowExpand(${item.id})">${esc(item.title)}</div>
-                    <div class="ch-row-meta">
-                      <span class="tag">${esc(item.category_basket || '综合')}</span>
-                      ${item.is_live === false ? '<span class="sub-outlet">已下榜</span>' : ''}
-                      ${subOutlet ? `<span class="sub-outlet">${esc(subOutlet)}</span>` : ''}
-                      ${item.raw_heat && item.raw_heat !== '96阅读' ? `<span style="font-size:11px;color:var(--text-3)">${esc(item.raw_heat)}</span>` : ''}
-                      <div class="ch-row-actions">
-                        <button class="btn btn-xs btn-soft" onclick="openTopicDrawer(${item.id})">详情</button>
-                        <button class="btn btn-xs ${selected ? 'btn-dark' : 'btn-soft'}" onclick="toggleSelectTopic(${item.id})">${selected ? '已选' : '+合写'}</button>
-                        <button class="btn btn-xs btn-ghost-accent" onclick="openDispatchModal([${item.id}])">派号</button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div class="ch-row-detail">${esc(item.fact_summary || item.comment_summary || '暂无额外摘要，点击“详情”查看全部切入角度。')}</div>
-              </div>`;
-          }).join('')}
+function renderChannelBoard(container, items) {
+  const morningGroups = {};
+  const realtimeGroups = {};
+  let morningTotal = 0;
+  let realtimeTotal = 0;
+
+  items.forEach(item => {
+    const ch = normalizeChannel(item.source_name);
+    if (isMorningChannel(ch)) {
+      if (!morningGroups[ch]) morningGroups[ch] = [];
+      morningGroups[ch].push(item);
+      morningTotal += 1;
+    } else {
+      if (!realtimeGroups[ch]) realtimeGroups[ch] = [];
+      realtimeGroups[ch].push(item);
+      realtimeTotal += 1;
+    }
+  });
+
+  const orderedMorning = MORNING_CHANNELS.filter(ch => morningGroups[ch] && morningGroups[ch].length);
+  const orderedRealtime = Object.keys(realtimeGroups).sort((a, b) => realtimeGroups[b].length - realtimeGroups[a].length);
+
+  const morningHtml = orderedMorning.length ? `
+    <section class="morning-section ${STATE.morningCollapsed ? 'is-collapsed' : ''}">
+      <div class="morning-section-head">
+        <div class="morning-head-left">
+          <span class="morning-badge-pill">早间资讯 · 8:00</span>
+          <span class="morning-title">36氪《8点1氪》/ IT之家 / 虎嗅 / 财联社</span>
+          <span class="morning-sub">共 ${morningTotal} 条 · 每日 8:00 公开网页同步</span>
         </div>
-      </article>
-    `;
-  }).join('')}</div>`;
+        <div class="morning-head-actions">
+          <button class="btn btn-xs btn-primary" onclick="selectMorningTopForCompose()">一键合写深度早报</button>
+          <button class="btn btn-xs btn-soft" onclick="setViewMode('morning')">专注早报</button>
+          <button class="btn btn-xs btn-soft" onclick="toggleMorningFold()">${STATE.morningCollapsed ? '展开早间看板 ▾' : '折叠早间看板 ▴'}</button>
+        </div>
+      </div>
+      <div class="morning-section-body">
+        <div class="morning-board-grid">
+          ${orderedMorning.map(ch => buildChannelCardHtml(ch, morningGroups[ch])).join('')}
+        </div>
+      </div>
+    </section>
+  ` : '';
+
+  const realtimeHtml = orderedRealtime.length ? `
+    <div class="realtime-section-head">
+      <div class="realtime-section-title"><span class="realtime-live-dot"></span>其他实时热榜渠道（每 2 小时自动采集）</div>
+      <div class="realtime-section-sub">共 ${orderedRealtime.length} 个实时渠道 · ${realtimeTotal} 条动态热点</div>
+    </div>
+    <div class="channel-board">
+      ${orderedRealtime.map(ch => buildChannelCardHtml(ch, realtimeGroups[ch])).join('')}
+    </div>
+  ` : '';
+
+  container.innerHTML = morningHtml + realtimeHtml;
 }
 
 function renderWideCards(container, items) {
