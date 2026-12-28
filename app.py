@@ -26,9 +26,12 @@ from src.analytics import (
 )
 from src.analyzer import analyze_pending_topics
 from src.benchmark import (
+    create_or_update_skeleton,
+    delete_skeleton,
     get_benchmark_dashboard,
     import_benchmark_file,
     init_benchmark_tables,
+    list_skeletons,
     parse_and_teardown_wechat_url,
     seed_benchmark_demo,
 )
@@ -227,6 +230,17 @@ class CookOrderIn(BaseModel):
 class BenchmarkUrlIn(BaseModel):
     url: str
     fallback_account: str = ""
+
+
+class SkeletonIn(BaseModel):
+    bm_account_name: str = "自定义骨架"
+    title: str
+    title_formula: str = ""
+    opening_hook: str = ""
+    structure_skeleton: list[str] | str = Field(default_factory=list)
+    winning_reason: str = ""
+    themes: list[str] | str = Field(default_factory=list)
+    url: str = ""
 
 
 class DraftUpdateIn(BaseModel):
@@ -671,6 +685,34 @@ async def api_sample_csv():
 @app.get("/api/benchmark/dashboard")
 async def api_benchmark_dashboard(account_name: str = Query("")) -> dict[str, Any]:
     return get_benchmark_dashboard(account_name=account_name)
+
+
+@app.get("/api/benchmark/skeletons")
+async def api_list_skeletons() -> dict[str, Any]:
+    items = list_skeletons()
+    return {"items": items, "total": len(items)}
+
+
+@app.post("/api/benchmark/skeletons")
+async def api_create_skeleton(body: SkeletonIn) -> dict[str, Any]:
+    try:
+        return create_or_update_skeleton(body.model_dump(), skeleton_id=None)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.put("/api/benchmark/skeletons/{skeleton_id}")
+async def api_update_skeleton(skeleton_id: int, body: SkeletonIn) -> dict[str, Any]:
+    try:
+        return create_or_update_skeleton(body.model_dump(), skeleton_id=skeleton_id)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/api/benchmark/skeletons/{skeleton_id}")
+async def api_delete_skeleton(skeleton_id: int) -> dict[str, Any]:
+    delete_skeleton(skeleton_id)
+    return {"ok": True}
 
 
 @app.post("/api/benchmark/parse-url")

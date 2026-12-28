@@ -790,6 +790,59 @@ async def _fetch_cls_morning(client: httpx.AsyncClient) -> tuple[dict[str, Any],
         return {"source": src_name, "ok": False, "count": 0, "note": str(exc)[:40]}, []
 
 
+WEIBO_ENT_CATS = ("艺人", "综艺", "剧集", "电影", "音乐", "演出", "娱乐", "明星", "网红", "时尚", "CP")
+
+
+async def _fetch_weibo_entertainment(client: httpx.AsyncClient) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Official Weibo hot_band filtered strictly for Entertainment (艺人/综艺/剧集/电影/音乐/演出)."""
+    src_name = "微博文娱榜"
+    try:
+        hdrs = {
+            "User-Agent": HEADERS["User-Agent"],
+            "Accept": "application/json, text/plain, */*",
+            "Referer": "https://weibo.com/",
+        }
+        resp = await client.get("https://weibo.com/ajax/statuses/hot_band", headers=hdrs, timeout=8.0)
+        resp.raise_for_status()
+        band = ((resp.json().get("data") or {}).get("band_list")) or []
+        items: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for row in band:
+            word = (row.get("word") or row.get("note") or "").strip()
+            if not word or word in seen:
+                continue
+            cat = str(row.get("category") or "").strip()
+            stars = row.get("star_name") if isinstance(row.get("star_name"), list) else []
+            fun_word = int(row.get("fun_word") or 0)
+            is_ent = any(k in cat for k in WEIBO_ENT_CATS) or (fun_word == 1 and "电竞" not in cat) or (bool(stars) and "电竞" not in cat and "体育" not in cat)
+            if not is_ent:
+                continue
+            seen.add(word)
+            num = row.get("num") or 0
+            label = (row.get("label_name") or row.get("small_icon_desc") or "").strip()
+            star_txt = f"相关艺人：{'、'.join(str(s) for s in stars[:4])}" if stars else ""
+            cat_txt = f"文娱分类：{cat}" if cat else "文娱热榜"
+            excerpt = " · ".join(x for x in [cat_txt, star_txt, f"微博热搜实时排名 #{row.get('realpos', '')}" if row.get("realpos") else ""] if x)
+            heat_str = _fmt_heat(num) if num else (label or "文娱热议")
+            if label and num:
+                heat_str = f"{label} · {_fmt_heat(num)}"
+            items.append({
+                "title": word,
+                "platform_pool": "微博",
+                "source_name": src_name,
+                "source_url": f"https://m.weibo.cn/search?containerid=100103type%3D1%26q%3D{quote('#' + word + '#')}",
+                "cover_image": "",
+                "raw_heat": heat_str[:22],
+                "raw_excerpt": excerpt[:400],
+                "board_rank": len(items) + 1,
+            })
+            if len(items) >= 18:
+                break
+        return {"source": src_name, "ok": len(items) > 0, "count": len(items), "note": "微博文娱专榜·艺人/综艺/剧集"}, items
+    except Exception as exc:
+        return {"source": src_name, "ok": False, "count": 0, "note": str(exc)[:40]}, []
+
+
 async def fetch_all_hot_topics() -> dict[str, Any]:
     hot_api_base = get_hot_api_base()
     async with httpx.AsyncClient(follow_redirects=True, verify=False) as client:
@@ -800,6 +853,7 @@ async def fetch_all_hot_topics() -> dict[str, Any]:
             _fetch_huxiu_morning(client),
             _fetch_cls_morning(client),
             # Real-time Hot Channels (every 2 hours)
+            _fetch_weibo_entertainment(client),
             _fetch_zhihu(client),
             _fetch_zhihu_topsearch_once_daily(client),
             _fetch_newsnow_source(client, "weibo", "微博", "微博热搜", limit=12),

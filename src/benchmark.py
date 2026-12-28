@@ -483,3 +483,107 @@ def get_benchmark_dashboard(account_name: str = "") -> dict[str, Any]:
         "theme_gaps": theme_gaps,
         "title_formulas": title_formulas,
     }
+
+
+def list_skeletons() -> list[dict[str, Any]]:
+    init_benchmark_tables()
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM benchmark_articles ORDER BY is_demo ASC, id DESC LIMIT 100"
+        ).fetchall()
+    return [_row_to_bm_article(r) for r in rows]
+
+
+def create_or_update_skeleton(payload: dict[str, Any], skeleton_id: int | None = None) -> dict[str, Any]:
+    init_benchmark_tables()
+    bm_account = (payload.get("bm_account_name") or "自定义骨架").strip() or "自定义骨架"
+    title = (payload.get("title") or "").strip()
+    if not title:
+        raise ValueError("骨架名称 / 示例标题不能为空")
+    title_formula = (payload.get("title_formula") or "").strip()
+    opening_hook = (payload.get("opening_hook") or "").strip()
+    winning_reason = (payload.get("winning_reason") or "").strip()
+    url = (payload.get("url") or "").strip()
+
+    raw_skel = payload.get("structure_skeleton")
+    if isinstance(raw_skel, str):
+        skel_list = [ln.strip() for ln in raw_skel.splitlines() if ln.strip()]
+    elif isinstance(raw_skel, list):
+        skel_list = [str(x).strip() for x in raw_skel if str(x).strip()]
+    else:
+        skel_list = []
+
+    raw_themes = payload.get("themes")
+    if isinstance(raw_themes, str):
+        themes_list = [x.strip() for x in re.split(r"[,，、/\s]+", raw_themes) if x.strip()][:6]
+    elif isinstance(raw_themes, list):
+        themes_list = [str(x).strip() for x in raw_themes if str(x).strip()][:6]
+    else:
+        themes_list = infer_themes_locally(title, opening_hook)
+
+    pub_date = (payload.get("pub_date") or datetime.now().strftime("%Y-%m-%d")).strip()
+    ts = now_str()
+
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO benchmark_accounts(name, niche, wechat_alias, target_audience, avg_reads, hit_rate, note, is_demo, created_at) "
+            "VALUES (?, ?, '', '', 0, 0.0, '用户自定义骨架来源', 0, ?)",
+            (bm_account, " / ".join(themes_list[:2]) or "自定义模板", ts),
+        )
+        if skeleton_id is not None:
+            existing = conn.execute("SELECT id FROM benchmark_articles WHERE id = ?", (skeleton_id,)).fetchone()
+            if not existing:
+                raise ValueError(f"骨架模板 #{skeleton_id} 不存在")
+            conn.execute(
+                """
+                UPDATE benchmark_articles
+                SET bm_account_name = ?, title = ?, url = ?, themes = ?,
+                    title_formula = ?, opening_hook = ?, structure_skeleton = ?,
+                    winning_reason = ?, is_demo = 0
+                WHERE id = ?
+                """,
+                (
+                    bm_account,
+                    title,
+                    url,
+                    json.dumps(themes_list, ensure_ascii=False),
+                    title_formula,
+                    opening_hook,
+                    json.dumps(skel_list, ensure_ascii=False),
+                    winning_reason,
+                    skeleton_id,
+                ),
+            )
+            target_id = skeleton_id
+        else:
+            cur = conn.execute(
+                """
+                INSERT INTO benchmark_articles(
+                    bm_account_name, title, url, cover_image, pub_date,
+                    reads, likes, wows, is_100k, word_count, themes,
+                    title_formula, opening_hook, structure_skeleton, winning_reason,
+                    raw_opening, is_demo, created_at
+                ) VALUES (?, ?, ?, '', ?, 0, 0, 0, 0, 0, ?, ?, ?, ?, ?, '', 0, ?)
+                """,
+                (
+                    bm_account,
+                    title,
+                    url,
+                    pub_date,
+                    json.dumps(themes_list, ensure_ascii=False),
+                    title_formula,
+                    opening_hook,
+                    json.dumps(skel_list, ensure_ascii=False),
+                    winning_reason,
+                    ts,
+                ),
+            )
+            target_id = int(cur.lastrowid)
+        row = conn.execute("SELECT * FROM benchmark_articles WHERE id = ?", (target_id,)).fetchone()
+    return _row_to_bm_article(row)
+
+
+def delete_skeleton(skeleton_id: int) -> None:
+    init_benchmark_tables()
+    with get_conn() as conn:
+        conn.execute("DELETE FROM benchmark_articles WHERE id = ?", (skeleton_id,))

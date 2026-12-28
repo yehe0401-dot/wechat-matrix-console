@@ -1,6 +1,6 @@
 {
   "kpis": {
-    "tracked_accounts": 5,
+    "tracked_accounts": 6,
     "sample_articles": 6,
     "hit_100k_count": 4,
     "hit_rate": 66.7,
@@ -72,6 +72,19 @@
       "is_demo": 1,
       "created_at": "2026-12-24 19:10:26",
       "article_count": 1
+    },
+    {
+      "id": 6,
+      "name": "测试来源",
+      "niche": "自定义模板",
+      "wechat_alias": "",
+      "target_audience": "",
+      "avg_reads": 0,
+      "hit_rate": 0.0,
+      "note": "用户自定义骨架来源",
+      "is_demo": 0,
+      "created_at": "2026-12-28 19:33:42",
+      "article_count": 0
     }
   ],
   "articles": [

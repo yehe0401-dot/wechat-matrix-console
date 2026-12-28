@@ -17,6 +17,7 @@ const CHANNEL_STYLE = {
   '虎嗅·早间深度': { color: '#ea580c', short: '虎嗅', pool: '知乎', morning: true },
   '财联社·早间电报': { color: '#dc2626', short: '财联', pool: '知乎', morning: true },
   '知乎热榜': { color: '#0066ff', short: '知乎', pool: '知乎' },
+  '微博文娱榜': { color: '#ec4899', short: '文娱', pool: '微博' },
   '微博热搜': { color: '#e6162d', short: '微博', pool: '微博' },
   '少数派深度': { color: '#d7191a', short: '少数', pool: '小红书' },
   '小红书·生活精选': { color: '#ff2442', short: '小红', pool: '小红书' },
@@ -76,6 +77,14 @@ const CHANNEL_PROFILES = {
     city: '一二线与三线以下分布均衡，全民入口',
     focus: '突发民生、职场经济、生活实用决策与谣言核查',
     us_benchmark: '对标美区：Google Trends（全民搜索趋势，偏刚需事件与即时资讯）',
+  },
+  '微博文娱榜': {
+    short: '女70%+ · 艺人/剧集/综艺/熟面孔 · 强娱乐情绪共鸣',
+    gender: '女约 70-75% / 男约 25-30%（泛娱乐高活跃女性用户）',
+    age: '18-45 岁全跨度（年轻追星 + 成熟熟面孔影视综艺观众）',
+    city: '一二线与江浙沪/珠三角渗透极高',
+    focus: '明星动态、热播剧集、综艺名场面、老牌熟面孔回忆杀与情感口碑',
+    us_benchmark: '对标美区：Pop Crave / People / Entertainment Weekly（实时文娱热点）',
   },
   '微博热搜': {
     short: '女60-65% · 30岁以下主力 · 娱乐/社会热点',
@@ -272,11 +281,20 @@ function getThemeOptionsHtml(selectedKey) {
   return Object.entries(map).map(([k, label]) => `<option value="${esc(k)}" ${cur===k?'selected':''}>${esc(label)}</option>`).join('');
 }
 
-async function ensureBenchmarkArticlesLoaded() {
-  if (STATE.benchmarkArticles && STATE.benchmarkArticles.length) return STATE.benchmarkArticles;
+async function ensureBenchmarkArticlesLoaded(force = false) {
+  if (!force && STATE.benchmarkArticles && STATE.benchmarkArticles.length) return STATE.benchmarkArticles;
   try {
-    const data = await api('/api/benchmark/dashboard');
-    STATE.benchmarkArticles = data.articles || [];
+    let items = [];
+    if (window.STATIC_SNAPSHOT_MODE) {
+      const data = await api('/api/benchmark/dashboard');
+      items = data.articles || [];
+    } else {
+      const data = await api('/api/benchmark/skeletons');
+      items = data.items || [];
+    }
+    STATE.benchmarkArticles = items;
+    const badge = document.getElementById('badgeSkeletons');
+    if (badge) badge.textContent = items.length;
   } catch (_) {
     STATE.benchmarkArticles = [];
   }
@@ -290,6 +308,7 @@ const TAB_TITLES = {
   benchmark: '对标复盘',
   accounts: '旗下公众号',
   apimonitor: 'API 监控',
+  skeletons: '爆文骨架库',
 };
 
 function syncMobileHeader() {
@@ -438,7 +457,7 @@ function getChannelMeta(name) {
 function switchTab(tab) {
   STATE.tab = tab;
   document.querySelectorAll('#topNav .topnav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
-  ['stream', 'drafts', 'analytics', 'benchmark', 'accounts', 'apimonitor'].forEach(t => {
+  ['stream', 'drafts', 'analytics', 'benchmark', 'accounts', 'apimonitor', 'skeletons'].forEach(t => {
     document.getElementById(`tab-${t}`)?.classList.toggle('hidden', t !== tab);
   });
   document.getElementById('leftSidebar')?.classList.toggle('hidden', tab !== 'stream');
@@ -451,6 +470,7 @@ function switchTab(tab) {
   if (tab === 'benchmark') loadBenchmark();
   if (tab === 'accounts') loadAccounts().then(renderAccounts);
   if (tab === 'apimonitor') loadApiMonitor();
+  if (tab === 'skeletons') loadSkeletons();
 }
 
 function setViewMode(mode) {
@@ -1116,7 +1136,11 @@ function renderChannelBoard(container, items) {
   });
 
   const orderedMorning = MORNING_CHANNELS.filter(ch => morningGroups[ch] && morningGroups[ch].length);
-  const orderedRealtime = Object.keys(realtimeGroups).sort((a, b) => realtimeGroups[b].length - realtimeGroups[a].length);
+  const orderedRealtime = Object.keys(realtimeGroups).sort((a, b) => {
+    if (a === '微博文娱榜') return -1;
+    if (b === '微博文娱榜') return 1;
+    return realtimeGroups[b].length - realtimeGroups[a].length;
+  });
 
   const morningHtml = orderedMorning.length ? `
     <section class="morning-section ${STATE.morningCollapsed ? 'is-collapsed' : ''}">
@@ -1311,12 +1335,61 @@ function openModal(title, body, foot) {
 }
 function closeModal() { document.getElementById('modalMask').classList.remove('open'); }
 
-async function openDispatchModal(topicIds) {
+let _dispatchReturnTopicIds = null;
+
+function selectDispatchSkeleton(val) {
+  const hidden = document.getElementById('dispatchBenchmarkId');
+  if (hidden) hidden.value = val ? String(val) : '';
+  document.querySelectorAll('#dispatchSkelPicker .skel-opt').forEach(el => {
+    const isSel = String(el.dataset.skelId || '') === String(val || '');
+    el.classList.toggle('selected', isSel);
+    const pv = el.querySelector('.skel-opt-preview');
+    if (pv) pv.style.display = isSel ? 'block' : 'none';
+  });
+}
+
+async function openDispatchModal(topicIds, preselectBenchId = '') {
   if (!topicIds || !topicIds.length) return showToast('请先选择素材');
+  _dispatchReturnTopicIds = topicIds;
   const first = STATE.allTopics.find(x => x.id === topicIds[0]);
   const angles = first ? safeJson(first.cooking_angles, []) : [];
-  const benchList = await ensureBenchmarkArticlesLoaded();
+  const benchList = await ensureBenchmarkArticlesLoaded(true);
   const themeMap = getThemeMap();
+  const selId = preselectBenchId ? String(preselectBenchId) : '';
+
+  const skelCardsHtml = [
+    `<div class="skel-opt ${!selId ? 'selected' : ''}" data-skel-id="" onclick="selectDispatchSkeleton('')">
+      <div class="skel-opt-top">
+        <div class="skel-opt-title">不借对标骨架（按本号人设与 SOP 自由创作）</div>
+        <span class="tag">默认</span>
+      </div>
+    </div>`,
+    ...benchList.slice(0, 30).map(ar => {
+      const idStr = String(ar.id);
+      const isSel = selId === idStr;
+      const steps = safeJson(ar.structure_skeleton, []);
+      return `
+        <div class="skel-opt ${isSel ? 'selected' : ''}" data-skel-id="${idStr}" onclick="selectDispatchSkeleton('${idStr}')">
+          <div class="skel-opt-top">
+            <div style="min-width:0">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:2px">
+                <span class="tag ${ar.is_demo ? '' : 'tag-blue'}">${esc(ar.bm_account_name || '自定义骨架')}</span>
+                ${ar.is_demo ? '<span style="font-size:10.5px;color:var(--text-3)">内置示例</span>' : '<span style="font-size:10.5px;color:var(--green);font-weight:600">自有模板</span>'}
+              </div>
+              <div class="skel-opt-title">${esc(ar.title || '')}</div>
+            </div>
+            <button type="button" class="btn btn-xs btn-soft" style="flex-shrink:0" onclick="event.stopPropagation();openSkeletonEditorModal(${ar.id}, true)">编辑</button>
+          </div>
+          ${ar.title_formula ? `<div class="skel-opt-formula">标题公式：${esc(ar.title_formula)}</div>` : ''}
+          <div class="skel-opt-preview" style="display:${isSel ? 'block' : 'none'}">
+            ${ar.opening_hook ? `<div><b>开头钩子：</b>${esc(ar.opening_hook)}</div>` : ''}
+            ${Array.isArray(steps) && steps.length ? `<div style="margin-top:4px"><b>推进骨架：</b><br>${steps.map(s => esc(s)).join('<br>')}</div>` : ''}
+          </div>
+        </div>
+      `;
+    }),
+  ].join('');
+
   openModal(`派号创作（已选 ${topicIds.length} 条素材）`, `
     <div style="display:flex;flex-direction:column;gap:12px">
       <div>
@@ -1337,12 +1410,17 @@ async function openDispatchModal(topicIds) {
         </select>
         <textarea id="dispatchPrompt" class="textarea" rows="2" style="margin-top:7px" placeholder="也可输入你想强调的观点、开头钩子或避坑提示…"></textarea>
       </label>
-      <label style="font-size:12.5px;font-weight:700">借对标爆文骨架仿写（可选 · 只借钩子与推进结构，用新热点 100% 重写）
-        <select id="dispatchBenchmarkId" class="select" style="margin-top:5px">
-          <option value="">不借对标骨架（按本号人设自由创作）</option>
-          ${benchList.slice(0, 15).map(ar => `<option value="${ar.id}">[${esc(ar.bm_account_name || '对标')}] ${esc((ar.title || '').slice(0, 26))}（${esc(ar.title_formula || '结构模板')}）</option>`).join('')}
-        </select>
-      </label>
+      <div>
+        <div class="skel-picker-head">
+          <div style="font-size:12.5px;font-weight:700">借对标爆文骨架仿写（可选 · 点选查看钩子与步骤，100% 用新热点重写）</div>
+          <div style="display:flex;gap:6px">
+            <button type="button" class="btn btn-xs btn-primary" onclick="openSkeletonEditorModal(null, true)">+ 录入新骨架</button>
+            <button type="button" class="btn btn-xs btn-soft" onclick="closeModal();switchTab('skeletons')">管理骨架库 ↗</button>
+          </div>
+        </div>
+        <input type="hidden" id="dispatchBenchmarkId" value="${esc(selId)}">
+        <div class="skel-picker-list" id="dispatchSkelPicker">${skelCardsHtml}</div>
+      </div>
       <div style="display:flex;flex-direction:column;gap:7px;padding:10px 12px;border-radius:10px;background:var(--surface-soft);border:1px solid var(--line);font-size:12.5px">
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
           <input id="dispatchDeepFetch" type="checkbox" checked> <b>写前深采原报道正文</b>（0 元补一手事实、数字与原话，减少 AI 编造）
@@ -1356,6 +1434,148 @@ async function openDispatchModal(topicIds) {
     <button class="btn btn-soft" onclick="closeModal()">取消</button>
     <button class="btn btn-primary" onclick='submitDispatch(${JSON.stringify(topicIds)})'>生成草稿 + 5 标题（不群发）</button>
   `);
+}
+
+async function loadSkeletons() {
+  const box = document.getElementById('skeletonsContainer');
+  if (box) box.innerHTML = '<div class="empty-state">正在加载爆文骨架库…</div>';
+  const items = await ensureBenchmarkArticlesLoaded(true);
+  renderSkeletons(items);
+}
+
+function renderSkeletons(items) {
+  const box = document.getElementById('skeletonsContainer');
+  if (!box) return;
+  const list = items || STATE.benchmarkArticles || [];
+  if (!list.length) {
+    box.innerHTML = '<div class="panel empty-state">还没有录入任何爆文骨架模板，点击右上角「+ 录入新骨架」即可添加你的专属写作结构。</div>';
+    return;
+  }
+  box.innerHTML = `<div class="skel-grid">${list.map(ar => {
+    const steps = safeJson(ar.structure_skeleton, []);
+    const themes = safeJson(ar.themes, []);
+    return `
+      <article class="skel-card">
+        <div class="skel-card-head">
+          <div style="min-width:0">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <span class="tag ${ar.is_demo ? '' : 'tag-blue'}">${esc(ar.bm_account_name || '自定义骨架')}</span>
+              ${ar.is_demo ? '<span class="sub-outlet">内置示例</span>' : '<span class="tag tag-green">自有模板</span>'}
+              ${themes.slice(0, 3).map(t => `<span class="tag">#${esc(t)}</span>`).join('')}
+            </div>
+            <div class="skel-card-title">${esc(ar.title || '')}</div>
+          </div>
+        </div>
+        ${ar.title_formula ? `<div class="skel-formula-box">标题公式：${esc(ar.title_formula)}</div>` : ''}
+        ${ar.opening_hook ? `<div><div class="skel-block-label">开头钩子（前 3 段留人写法）</div><div class="skel-hook-text">${esc(ar.opening_hook)}</div></div>` : ''}
+        ${Array.isArray(steps) && steps.length ? `<div><div class="skel-block-label">行文推进骨架</div><ul class="skel-steps">${steps.map(s => `<li>${esc(s)}</li>`).join('')}</ul></div>` : ''}
+        ${ar.winning_reason ? `<div><div class="skel-block-label">适用场景 / 爆款拆解备注</div><div class="skel-hook-text">${esc(ar.winning_reason)}</div></div>` : ''}
+        <div class="skel-card-foot">
+          <span style="font-size:11.5px;color:var(--text-3)">编号 #${ar.id} · 派号创作时可直接点选套用</span>
+          <div style="display:flex;gap:6px">
+            <button class="btn btn-xs btn-soft" onclick="openSkeletonEditorModal(${ar.id}, false)">编辑</button>
+            <button class="btn btn-xs btn-soft" onclick="duplicateSkeleton(${ar.id})">复制新建</button>
+            <button class="btn btn-xs btn-soft" style="color:var(--red)" onclick="deleteSkeletonItem(${ar.id})">删除</button>
+          </div>
+        </div>
+      </article>
+    `;
+  }).join('')}</div>`;
+}
+
+function openSkeletonEditorModal(id, returnToDispatch = false) {
+  const existing = id ? (STATE.benchmarkArticles || []).find(x => x.id === id) : null;
+  const stepsStr = existing ? safeJson(existing.structure_skeleton, []).join('\n') : '';
+  const themesStr = existing ? safeJson(existing.themes, []).join('，') : '';
+  openModal(existing ? `编辑爆文骨架 #${existing.id}` : '录入新爆文骨架模板', `
+    <div style="display:flex;flex-direction:column;gap:11px">
+      <div class="grid-2" style="gap:10px">
+        <label style="font-size:12.5px;font-weight:700">来源 / 分类名称
+          <input id="skelAccount" class="input" style="margin-top:4px" value="${esc(existing?.bm_account_name || '')}" placeholder="如：早间深度资讯 / 潮潮星球常用 / 晚点风格">
+        </label>
+        <label style="font-size:12.5px;font-weight:700">适用标签（逗号分隔，可选）
+          <input id="skelThemes" class="input" style="margin-top:4px" value="${esc(themesStr)}" placeholder="如：早间资讯, AI产业, 商业深挖">
+        </label>
+      </div>
+      <label style="font-size:12.5px;font-weight:700">模板名称 / 对标爆文示例标题 *
+        <input id="skelTitle" class="input" style="margin-top:4px" value="${esc(existing?.title || '')}" placeholder="如：今天早间 3 条看似不相关的快讯，背后藏着同一个信号">
+      </label>
+      <label style="font-size:12.5px;font-weight:700">标题公式（会在派号弹窗里高亮展示）
+        <input id="skelFormula" class="input" style="margin-top:4px" value="${esc(existing?.title_formula || '')}" placeholder="如：【时间节点+具体事件】+【核心反差/数据】+【对普通人/行业的真实影响】">
+      </label>
+      <label style="font-size:12.5px;font-weight:700">开头钩子写法（前 3 段怎么留住读者）
+        <textarea id="skelHook" class="textarea" rows="2" style="margin-top:4px" placeholder="如：开头先用 4–6 行短句把今早最炸的数据和人物交底，不铺垫、不喊口号…">${esc(existing?.opening_hook || '')}</textarea>
+      </label>
+      <label style="font-size:12.5px;font-weight:700">行文推进骨架（每行 1 步，建议 3–4 步）
+        <textarea id="skelSteps" class="textarea" rows="4" style="margin-top:4px" placeholder="1. 核心事件与关键数字拆解&#10;2. 横向对比行业/对手的真实账本&#10;3. 落到普通人或从业者的下一步建议">${esc(stepsStr)}</textarea>
+      </label>
+      <label style="font-size:12.5px;font-weight:700">适用场景 / 写作提醒（可选）
+        <textarea id="skelReason" class="textarea" rows="2" style="margin-top:4px" placeholder="如：适合早间 8:00 跨源深度合写，保持去 AI 味、零年龄标签…">${esc(existing?.winning_reason || '')}</textarea>
+      </label>
+    </div>
+  `, `
+    <button class="btn btn-soft" onclick="${returnToDispatch ? 'openDispatchModal(_dispatchReturnTopicIds)' : 'closeModal()'}">${returnToDispatch ? '返回派号弹窗' : '取消'}</button>
+    <button class="btn btn-primary" onclick="saveSkeletonForm(${existing ? existing.id : 'null'}, ${returnToDispatch ? 'true' : 'false'})">${existing ? '保存修改' : '确认录入'}</button>
+  `);
+}
+
+function duplicateSkeleton(id) {
+  const src = (STATE.benchmarkArticles || []).find(x => x.id === id);
+  if (!src) return;
+  openSkeletonEditorModal(null, false);
+  setTimeout(() => {
+    const setVal = (eid, v) => { const el = document.getElementById(eid); if (el) el.value = v || ''; };
+    setVal('skelAccount', src.bm_account_name || '自定义骨架');
+    setVal('skelThemes', safeJson(src.themes, []).join('，'));
+    setVal('skelTitle', (src.title || '') + '（副本）');
+    setVal('skelFormula', src.title_formula || '');
+    setVal('skelHook', src.opening_hook || '');
+    setVal('skelSteps', safeJson(src.structure_skeleton, []).join('\n'));
+    setVal('skelReason', src.winning_reason || '');
+  }, 20);
+}
+
+async function saveSkeletonForm(id, returnToDispatch = false) {
+  const title = (document.getElementById('skelTitle')?.value || '').trim();
+  if (!title) return showToast('请填写模板名称或示例标题');
+  const payload = {
+    bm_account_name: (document.getElementById('skelAccount')?.value || '').trim() || '自定义骨架',
+    title,
+    title_formula: (document.getElementById('skelFormula')?.value || '').trim(),
+    opening_hook: (document.getElementById('skelHook')?.value || '').trim(),
+    structure_skeleton: (document.getElementById('skelSteps')?.value || '').trim(),
+    winning_reason: (document.getElementById('skelReason')?.value || '').trim(),
+    themes: (document.getElementById('skelThemes')?.value || '').trim(),
+  };
+  try {
+    const saved = await api(id ? `/api/benchmark/skeletons/${id}` : '/api/benchmark/skeletons', {
+      method: id ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    await ensureBenchmarkArticlesLoaded(true);
+    if (STATE.tab === 'skeletons') renderSkeletons(STATE.benchmarkArticles);
+    showToast(id ? '爆文骨架已更新' : '新爆文骨架已录入');
+    if (returnToDispatch && _dispatchReturnTopicIds) {
+      openDispatchModal(_dispatchReturnTopicIds, saved.id);
+    } else {
+      closeModal();
+    }
+  } catch (e) {
+    showToast('保存失败：' + e.message);
+  }
+}
+
+async function deleteSkeletonItem(id) {
+  if (!confirm('确认删除这条爆文骨架模板吗？')) return;
+  try {
+    await api(`/api/benchmark/skeletons/${id}`, { method: 'DELETE' });
+    await ensureBenchmarkArticlesLoaded(true);
+    renderSkeletons(STATE.benchmarkArticles);
+    showToast('已删除骨架模板');
+  } catch (e) {
+    showToast('删除失败：' + e.message);
+  }
 }
 
 async function submitDispatch(topicIds) {
@@ -2024,7 +2244,7 @@ async function boot() {
   document.querySelectorAll('#viewModeToggle .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === STATE.viewMode));
   document.querySelectorAll('#mModeTabs .m-tab-link').forEach(b => b.classList.toggle('active', b.dataset.mode === STATE.viewMode));
   syncMobileHeader();
-  await Promise.all([loadStatus(), loadAccounts(), loadTopics(), loadDrafts()]);
+  await Promise.all([loadStatus(), loadAccounts(), loadTopics(), loadDrafts(), ensureBenchmarkArticlesLoaded(true)]);
   if (typeof refreshApiMonitorBadge === 'function') refreshApiMonitorBadge();
   setInterval(renderAutoRefreshPill, 30000);
 }

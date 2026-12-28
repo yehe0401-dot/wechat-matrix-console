@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#f5f5f7">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <title>微信矩阵工作台 · 实时渠道与复盘</title>
-  <link rel="stylesheet" href="/static/styles.css?v=5.5">
+  <link rel="stylesheet" href="/static/styles.css?v=5.6">
 </head>
 <body>
   <!-- Top Horizontal Navigation Bar -->
@@ -60,6 +60,12 @@
         <span class="nav-label-full">API 监控</span>
         <span class="nav-label-short">监控</span>
         <span class="topnav-badge green" id="badgeApiMonitor">0</span>
+      </button>
+      <button class="topnav-btn" data-tab="skeletons" onclick="switchTab('skeletons')">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"/><path d="M4 12h10"/><path d="M4 18h14"/><circle cx="19" cy="12" r="2"/></svg>
+        <span class="nav-label-full">爆文骨架库</span>
+        <span class="nav-label-short">骨架</span>
+        <span class="topnav-badge purple" id="badgeSkeletons">0</span>
       </button>
     </nav>
 
@@ -276,6 +282,20 @@
         </div>
         <div id="apiMonitorContainer"></div>
       </section>
+      <!-- TAB 7: 爆文骨架库 (可录入 / 编辑 / 删除的仿写结构模板) -->
+      <section id="tab-skeletons" class="hidden">
+        <div class="stage-header">
+          <div>
+            <h1 class="stage-title">爆文骨架库（可自定义录入与修改）</h1>
+            <div class="stage-sub">录入你常用的早间深度早报、熟面孔娱乐、学业政策或对标爆文的标题公式、开头钩子与行文步骤；派号创作时直接点选套用，100% 用新热点重写</div>
+          </div>
+          <div class="form-row">
+            <button class="btn btn-soft" onclick="openBenchmarkUrlModal()">从公众号链接拆解</button>
+            <button class="btn btn-primary" onclick="openSkeletonEditorModal(null)">+ 录入新骨架</button>
+          </div>
+        </div>
+        <div id="skeletonsContainer"></div>
+      </section>
     </main>
   </div>
 
@@ -312,7 +332,7 @@
 
   <div id="toast" class="toast"></div>
 
-  <script src="/static/views_review.js?v=5.5"></script>
-  <script src="/static/app.js?v=5.5"></script>
+  <script src="/static/views_review.js?v=5.6"></script>
+  <script src="/static/app.js?v=5.6"></script>
 </body>
 </html>
