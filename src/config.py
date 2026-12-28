@@ -104,9 +104,10 @@ def get_fetch_cron_hours() -> str:
 
 def get_host_port() -> tuple[str, int]:
     reload_env()
-    host = os.getenv("HOST", "127.0.0.1").strip() or "127.0.0.1"
+    default_host = "0.0.0.0" if (os.getenv("K_SERVICE") or os.getenv("PORT")) else "0.0.0.0"
+    host = os.getenv("HOST", default_host).strip() or default_host
     try:
-        port = int(os.getenv("PORT", "8000").strip())
+        port = int(os.getenv("PORT", "8080" if os.getenv("K_SERVICE") else "8000").strip())
     except ValueError:
-        port = 8000
+        port = 8080 if os.getenv("K_SERVICE") else 8000
     return host, port

@@ -127,10 +127,12 @@ async def lifespan(app: FastAPI):
     seed_demo_data(force=False)
     seed_benchmark_demo(force=False)
     if len(list_topics(limit=20)) < 15:
-        try:
-            await scheduled_fetch_and_analyze_job()
-        except Exception:
-            pass
+        async def _warmup_fetch() -> None:
+            try:
+                await scheduled_fetch_and_analyze_job()
+            except Exception:
+                pass
+        asyncio.create_task(_warmup_fetch())
     if is_scheduler_enabled():
         hours = get_fetch_cron_hours()
         scheduler.add_job(

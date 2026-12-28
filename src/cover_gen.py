@@ -17,6 +17,9 @@ FONT_BOLD_CANDIDATES = (
     "C:/Windows/Fonts/Noto Sans SC Medium (TrueType).otf",
     "C:/Windows/Fonts/msyhbd.ttc",
     "C:/Windows/Fonts/simhei.ttf",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+    "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
 )
 FONT_REG_CANDIDATES = (
     "C:/Windows/Fonts/Noto Sans SC Medium (TrueType).otf",
@@ -24,6 +27,9 @@ FONT_REG_CANDIDATES = (
     "C:/Windows/Fonts/NotoSansSC-VF.ttf",
     "C:/Windows/Fonts/msyh.ttc",
     "C:/Windows/Fonts/simhei.ttf",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 )
 
 
