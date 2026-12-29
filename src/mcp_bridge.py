@@ -38,7 +38,12 @@ from src.db import (
     update_draft_push_status,
 )
 from src.fetcher import fetch_all_hot_topics
-from src.formatter import build_standalone_preview_page, markdown_to_wechat_html_with_stats
+from src.formatter import (
+    CHAO_HEADLINE_THEMES,
+    YANLING_HEADLINE_THEMES,
+    build_standalone_preview_page,
+    markdown_to_wechat_html_with_stats,
+)
 from src.writer import audit_article_quality
 
 MORNING_SOURCES = ("36氪·8点1氪", "IT之家·早间科技", "虎嗅·早间深度", "财联社·早间电报")
@@ -189,7 +194,28 @@ def ingest_external_written_article(payload: dict[str, Any]) -> dict[str, Any]:
         account_id=payload.get("account_id"),
     )
     role = "sub" if str(payload.get("article_role") or "main").strip().lower() in ("sub", "secondary", "次条") else "main"
-    theme_style = (payload.get("theme_style") or account.get("theme_color") or "ocean_blue").strip()
+    explicit_theme = (payload.get("theme_style") or "").strip()
+    acc_name = str(account.get("name") or "")
+    if "潮潮" in acc_name and role == "sub":
+        # Lock regional sub-articles to the approved CITY BRIEF layout
+        theme_style = "metro_edit"
+    elif role == "main" and ("潮潮" in acc_name or "研灵" in acc_name):
+        ring = CHAO_HEADLINE_THEMES if "潮潮" in acc_name else YANLING_HEADLINE_THEMES
+        if explicit_theme in ring and explicit_theme != account.get("theme_color"):
+            theme_style = explicit_theme
+        else:
+            # Auto-rotate across the 4 structurally distinct headline layouts so daily drafts never repeat skeleton
+            prev_mains = [
+                d for d in list_drafts(account_id=int(account["id"]))
+                if str(d.get("article_role") or "main") == "main"
+            ]
+            last_theme = str(prev_mains[0].get("theme_style") or "") if prev_mains else ""
+            if last_theme in ring:
+                theme_style = ring[(ring.index(last_theme) + 1) % len(ring)]
+            else:
+                theme_style = ring[0]
+    else:
+        theme_style = explicit_theme or str(account.get("theme_color") or "ocean_blue").strip()
     schedule_slot = (payload.get("schedule_slot") or ("次条 · 待排版" if role == "sub" else "头条 · 待排版")).strip()
 
     # Cache Gemini-fetched real images into /previews/ (strictly zero AI image generation)

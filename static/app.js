@@ -257,9 +257,16 @@ const STATE = {
 };
 
 const DEFAULT_THEMES = {
-  ocean_blue: '板岩深蓝（深度 / 职场）',
-  coral_warm: '尘粉暖刊（情感 / 育儿）',
-  ink_minimal: '极简雅墨（知乎 / 评论）',
+  film_archive: '【潮潮①】暗房影志 · 拍立得胶片画报（首屏嵌图+分镜）',
+  rouge_cover: '【潮潮②】红黑封面 · VOGUE/GQ大片风（黑底宣言+上置图注）',
+  city_pocket: '【潮潮③】都市口袋刊 · 圆角岛屿与双栏旁注（轻杂志分栏）',
+  metro_edit: '【潮潮④】都市夜刊 · 极简纯文（兼地域次条定版）',
+  coral_warm: '【研灵①】暖陶内刊 · 编辑部手记（左01右宋+阴影画框）',
+  policy_digest: '【研灵②】决策简报 · 财新/经济学人风（红黑报头+政策双栏表）',
+  signal_lab: '【研灵③】信号实验室 · 极客仪表盘风（深色图舱+荧光指标）',
+  blueprint_log: '【研灵④】工程手记 · MIT蓝图终端风（索引条+暗色图注栏）',
+  ocean_blue: '板岩深蓝（通用深度 / 职场）',
+  ink_minimal: '极简雅墨（知乎 / 人物特稿）',
   forest_jade: '板岩松青（生活 / 民生）',
   parchment_warm: '羊皮暖琥珀（书评 / 叙事）',
   sage_calm: '鼠尾草轻刊（效率 / 生活）',
@@ -269,6 +276,9 @@ const DEFAULT_THEMES = {
   warm_neutral: '暖灰手账（消费 / 种草）',
 };
 
+const CHAO_THEME_KEYS = ['film_archive', 'rouge_cover', 'city_pocket', 'metro_edit'];
+const YANLING_THEME_KEYS = ['coral_warm', 'policy_digest', 'signal_lab', 'blueprint_log'];
+
 function getThemeMap() {
   return (STATE.status && STATE.status.themes && Object.keys(STATE.status.themes).length)
     ? STATE.status.themes
@@ -277,8 +287,17 @@ function getThemeMap() {
 
 function getThemeOptionsHtml(selectedKey) {
   const map = getThemeMap();
-  const cur = selectedKey || 'ocean_blue';
-  return Object.entries(map).map(([k, label]) => `<option value="${esc(k)}" ${cur===k?'selected':''}>${esc(label)}</option>`).join('');
+  const cur = selectedKey || 'coral_warm';
+  const renderOpt = (k) => map[k] ? `<option value="${esc(k)}" ${cur===k?'selected':''}>${esc(map[k])}</option>` : '';
+  const chaoOpts = CHAO_THEME_KEYS.map(renderOpt).join('');
+  const ylOpts = YANLING_THEME_KEYS.map(renderOpt).join('');
+  const used = new Set([...CHAO_THEME_KEYS, ...YANLING_THEME_KEYS]);
+  const otherOpts = Object.keys(map).filter(k => !used.has(k)).map(renderOpt).join('');
+  return [
+    chaoOpts ? `<optgroup label="潮潮星球 · 娱乐头条 4 套独立架构">${chaoOpts}</optgroup>` : '',
+    ylOpts ? `<optgroup label="研灵同学 · 深度头条 4 套独立架构">${ylOpts}</optgroup>` : '',
+    otherOpts ? `<optgroup label="其他通用版式">${otherOpts}</optgroup>` : '',
+  ].join('');
 }
 
 async function ensureBenchmarkArticlesLoaded(force = false) {

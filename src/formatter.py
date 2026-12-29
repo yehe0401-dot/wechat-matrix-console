@@ -24,6 +24,8 @@ from typing import Any
 
 import markdown as md_lib
 
+from src.editorial_layouts import LAYOUT_RENDERERS
+
 SERIF_STACK = "'Songti SC','Noto Serif CJK SC','STSong','Source Han Serif SC',Georgia,SimSun,serif"
 SANS_STACK = "-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Noto Sans CJK SC','Microsoft YaHei',sans-serif"
 MONO_STACK = "'SFMono-Regular',Menlo,Monaco,Consolas,'Liberation Mono',monospace"
@@ -32,9 +34,78 @@ GENERIC_CAPTIONS = {
     "公开报道配图", "配图", "插图", "封面预览", "次条方封预览", "图片", "image", "photo", "新闻配图",
 }
 
+CHAO_HEADLINE_THEMES = ("film_archive", "rouge_cover", "city_pocket", "metro_edit")
+YANLING_HEADLINE_THEMES = ("coral_warm", "policy_digest", "signal_lab", "blueprint_log")
+
 THEMES: dict[str, dict[str, str]] = {
+    # ---------------- 潮潮星球 · 娱乐头条 4 套独立架构 ----------------
+    "film_archive": {
+        "label": "【潮潮①】暗房影志 · 拍立得胶片画报（首屏嵌图+分镜）",
+        "short": "① 暗房影志",
+        "group": "chao",
+        "variant": "film_archive",
+        "primary": "#B77840",
+        "ink": "#191A1D",
+        "text": "#282729",
+        "text_sub": "#575047",
+        "highlight": "#EFB579",
+        "underline_accent": "#B77840",
+        "bg_soft": "#FAF7EF",
+        "bg_frame": "#FAF7EF",
+        "frame_shadow": "transparent",
+        "border": "#DCD4C6",
+        "accent_bg": "#F5EFE4",
+        "eyebrow": "CONTACT SHEET",
+        "cover_bg1": "#191A1D",
+        "cover_bg2": "#352F2A",
+        "cover_accent": "#EFB579",
+    },
+    "rouge_cover": {
+        "label": "【潮潮②】红黑封面 · VOGUE/GQ大片风（黑底宣言+上置图注）",
+        "short": "② 红黑封面",
+        "group": "chao",
+        "variant": "rouge_cover",
+        "primary": "#BE1826",
+        "ink": "#111111",
+        "text": "#202020",
+        "text_sub": "#555555",
+        "highlight": "#FF655C",
+        "underline_accent": "#BE1826",
+        "bg_soft": "#F6F6F6",
+        "bg_frame": "#FFFFFF",
+        "frame_shadow": "transparent",
+        "border": "#111111",
+        "accent_bg": "#FEE2E2",
+        "eyebrow": "SHOWBIZ COVER",
+        "cover_bg1": "#111111",
+        "cover_bg2": "#3B0A10",
+        "cover_accent": "#FF655C",
+    },
+    "city_pocket": {
+        "label": "【潮潮③】都市口袋刊 · 圆角岛屿与双栏旁注（轻杂志分栏）",
+        "short": "③ 都市口袋刊",
+        "group": "chao",
+        "variant": "city_pocket",
+        "primary": "#243955",
+        "ink": "#243955",
+        "text": "#293341",
+        "text_sub": "#50688D",
+        "highlight": "#CED9E7",
+        "underline_accent": "#50688D",
+        "bg_soft": "#EEF2F7",
+        "bg_frame": "#EEF2F7",
+        "frame_shadow": "transparent",
+        "border": "#CED9E7",
+        "accent_bg": "#E2EBF5",
+        "eyebrow": "POCKET",
+        "cover_bg1": "#1B2B40",
+        "cover_bg2": "#324B6E",
+        "cover_accent": "#CED9E7",
+    },
     "metro_edit": {
-        "label": "都市夜刊 · Metro Edit（潮潮默认 · Codex 联合定稿）",
+        "label": "【潮潮④】都市夜刊 · 极简纯文（兼地域次条 CITY BRIEF）",
+        "short": "④ 都市夜刊",
+        "group": "chao",
         "variant": "chao_metro",
         "primary": "#594879",
         "ink": "#191920",
@@ -52,8 +123,11 @@ THEMES: dict[str, dict[str, str]] = {
         "cover_bg2": "#403653",
         "cover_accent": "#D4C6FA",
     },
+    # ---------------- 研灵同学 · 深度头条 4 套独立架构 ----------------
     "coral_warm": {
-        "label": "编辑部手记 · 暖陶内刊（研灵默认 · WeMD 杂志标杆）",
+        "label": "【研灵①】暖陶内刊 · 编辑部手记（左01+右宋体+错位纸框）",
+        "short": "① 暖陶内刊",
+        "group": "yanling",
         "variant": "modern_editorial",
         "primary": "#C76237",
         "ink": "#20221E",
@@ -69,6 +143,69 @@ THEMES: dict[str, dict[str, str]] = {
         "cover_bg1": "#26231F",
         "cover_bg2": "#4A372B",
         "cover_accent": "#DFA187",
+    },
+    "policy_digest": {
+        "label": "【研灵②】决策简报 · 财新/经济学人风（双栏矩阵+上置图注）",
+        "short": "② 决策简报",
+        "group": "yanling",
+        "variant": "policy_digest",
+        "primary": "#B4202A",
+        "ink": "#161616",
+        "text": "#252525",
+        "text_sub": "#494949",
+        "highlight": "#B4202A",
+        "underline_accent": "#B4202A",
+        "bg_soft": "#F8F8F8",
+        "bg_frame": "#FFFFFF",
+        "frame_shadow": "transparent",
+        "border": "#A9A9A9",
+        "accent_bg": "#FEE2E2",
+        "eyebrow": "POLICY & BRIEF",
+        "cover_bg1": "#161616",
+        "cover_bg2": "#5C1217",
+        "cover_accent": "#FCA5A5",
+    },
+    "signal_lab": {
+        "label": "【研灵③】信号实验室 · 极客仪表盘风（黑底数据舱+荧光斜章）",
+        "short": "③ 信号实验室",
+        "group": "yanling",
+        "variant": "signal_lab",
+        "primary": "#10171B",
+        "ink": "#10171B",
+        "text": "#1F2933",
+        "text_sub": "#526064",
+        "highlight": "#B9FA58",
+        "underline_accent": "#B9FA58",
+        "bg_soft": "#EDF5E4",
+        "bg_frame": "#10171B",
+        "frame_shadow": "transparent",
+        "border": "#526064",
+        "accent_bg": "#EDF5E4",
+        "eyebrow": "SIGNAL LAB",
+        "cover_bg1": "#10171B",
+        "cover_bg2": "#1D2D24",
+        "cover_accent": "#B9FA58",
+    },
+    "blueprint_log": {
+        "label": "【研灵④】工程手记 · MIT蓝图终端风（通栏索引+终端图注+检查单）",
+        "short": "④ 工程手记",
+        "group": "yanling",
+        "variant": "blueprint_log",
+        "primary": "#173D72",
+        "ink": "#102238",
+        "text": "#202C3B",
+        "text_sub": "#52667A",
+        "highlight": "#DDEBFC",
+        "underline_accent": "#3866A3",
+        "bg_soft": "#F7FAFF",
+        "bg_frame": "#FFFFFF",
+        "frame_shadow": "transparent",
+        "border": "#3866A3",
+        "accent_bg": "#DDEBFC",
+        "eyebrow": "FIELD NOTES",
+        "cover_bg1": "#0D1E33",
+        "cover_bg2": "#173D72",
+        "cover_accent": "#93C5FD",
     },
     "ocean_blue": {
         "label": "极客先锋科技刊（研灵 / 硬核科技标杆）",
@@ -818,6 +955,16 @@ def markdown_to_wechat_html_with_stats(
             interaction_question=interaction_question,
             aigc_disclosure=aigc_disclosure,
         )
+    if variant in LAYOUT_RENDERERS:
+        return LAYOUT_RENDERERS[variant](
+            markdown_text=markdown_text,
+            account_name=account_name,
+            article_role=article_role,
+            interaction_question=interaction_question,
+            aigc_disclosure=aigc_disclosure,
+            punct_fn=fix_chinese_punctuation_and_pangu,
+            footnote_fn=convert_links_to_footnotes,
+        )
     primary = theme["primary"]
     ink = theme.get("ink", "#20221E")
     highlight = theme.get("highlight", "#DFA187")
@@ -1216,22 +1363,16 @@ def build_standalone_preview_page(
             if txt:
                 first_comment = txt
                 break
-    if first_comment:
-        if theme.get("variant") == "chao_metro":
-            single_ending = (
-                f'<section data-wx-footer="1" style="margin-top:24px;padding:14px;background-color:{bg_soft};">'
-                f'<p style="margin:0;text-align:left;font-size:16px;line-height:1.7;color:{ink};font-weight:600;">'
-                f"{html.escape(first_comment)}</p></section>"
-            )
-        else:
-            single_ending = (
-                f'<section style="margin-top:36px;padding:16px 18px;background:{bg_soft};'
-                f'border-top:2px solid {ink};border-bottom:1px solid {border};text-align:left;">'
-                f'<p style="margin:0 0 6px 0;font-family:{MONO_STACK};font-size:11.5px;font-weight:700;'
-                f'color:{primary};letter-spacing:1px;">READER DISCUSSION · 今日话题</p>'
-                f'<p style="margin:0;font-size:14.5px;line-height:1.8;color:{ink};letter-spacing:0.3px;">'
-                f"{html.escape(first_comment)}</p></section>"
-            )
+    dedicated_variants = {"chao_metro", *LAYOUT_RENDERERS.keys()}
+    if first_comment and theme.get("variant") not in dedicated_variants:
+        single_ending = (
+            f'<section style="margin-top:36px;padding:16px 18px;background:{bg_soft};'
+            f'border-top:2px solid {ink};border-bottom:1px solid {border};text-align:left;">'
+            f'<p style="margin:0 0 6px 0;font-family:{MONO_STACK};font-size:11.5px;font-weight:700;'
+            f'color:{primary};letter-spacing:1px;">READER DISCUSSION · 今日话题</p>'
+            f'<p style="margin:0;font-size:14.5px;line-height:1.8;color:{ink};letter-spacing:0.3px;">'
+            f"{html.escape(first_comment)}</p></section>"
+        )
         if 'data-wx-footer="1"' in preview_body_html:
             preview_body_html = re.sub(
                 r'<section data-wx-footer="1"[\s\S]*?</section>\s*(?=</section>\s*$)',
@@ -1259,10 +1400,37 @@ def build_standalone_preview_page(
     </div>
   </details>"""
 
-    options_html = "".join(
-        f'<option value="{html.escape(k)}" {"selected" if k == actual_key else ""}>{html.escape(v["label"])}</option>'
-        for k, v in THEMES.items()
+    chao_opts = "".join(
+        f'<option value="{html.escape(k)}" {"selected" if k == actual_key else ""}>{html.escape(THEMES[k]["label"])}</option>'
+        for k in CHAO_HEADLINE_THEMES if k in THEMES
     )
+    yl_opts = "".join(
+        f'<option value="{html.escape(k)}" {"selected" if k == actual_key else ""}>{html.escape(THEMES[k]["label"])}</option>'
+        for k in YANLING_HEADLINE_THEMES if k in THEMES
+    )
+    other_opts = "".join(
+        f'<option value="{html.escape(k)}" {"selected" if k == actual_key else ""}>{html.escape(v["label"])}</option>'
+        for k, v in THEMES.items() if k not in CHAO_HEADLINE_THEMES and k not in YANLING_HEADLINE_THEMES
+    )
+    options_html = (
+        f'<optgroup label="潮潮星球 · 娱乐头条 4 套独立架构">{chao_opts}</optgroup>'
+        f'<optgroup label="研灵同学 · 深度头条 4 套独立架构">{yl_opts}</optgroup>'
+        f'<optgroup label="早报与其他备用版式">{other_opts}</optgroup>'
+    )
+
+    # 1-click quick layout pill bar tailored to the active account (4 distinct headline architectures!)
+    is_chao_acc = ("潮潮" in (account_name or "")) or (actual_key in CHAO_HEADLINE_THEMES and "研灵" not in (account_name or ""))
+    pill_keys = CHAO_HEADLINE_THEMES if is_chao_acc else YANLING_HEADLINE_THEMES
+    quick_pills_html = ""
+    if not is_sub:
+        pills = "".join(
+            f'<button type="button" class="q-pill {"active" if k == actual_key else ""}" onclick="switchTheme(\'{k}\')">'
+            f'{html.escape(THEMES[k].get("short", k))}</button>'
+            for k in pill_keys
+        )
+        suite_lbl = "潮潮头条 4 套架构：" if is_chao_acc else "研灵头条 4 套架构："
+        quick_pills_html = f'<div class="pill-bar"><span style="font-size:11px;color:#9CA3AF;margin-right:4px;">{suite_lbl}</span>{pills}</div>'
+
     slot_meta = f'<span style="color:rgba(0,0,0,0.35);margin-left:10px;">{html.escape(schedule_slot)}</span>' if schedule_slot else ""
 
     return f"""<!DOCTYPE html>
@@ -1275,7 +1443,11 @@ def build_standalone_preview_page(
   html, body {{ max-width:100%; overflow-x:hidden; background:#ECECEC; margin:0; padding:0 0 56px; font-family:{SANS_STACK}; color:#191919; -webkit-font-smoothing:antialiased; }}
   .studio-bar {{ position:sticky; top:0; z-index:20; background:#18191C; color:#F3F4F6; padding:10px 16px; box-shadow:0 2px 12px rgba(0,0,0,0.14); box-sizing:border-box; width:100%; }}
   .studio-inner {{ max-width:677px; margin:0 auto; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }}
-  .theme-select {{ background:#27292E; color:#F9FAFB; border:1px solid #3F424A; border-radius:6px; padding:6px 10px; font-size:12px; outline:none; cursor:pointer; max-width:240px; }}
+  .pill-bar {{ max-width:677px; margin:8px auto 0; display:flex; align-items:center; gap:6px; flex-wrap:wrap; }}
+  .q-pill {{ border:1px solid #3A3D45; background:#24262C; color:#D1D5DB; border-radius:999px; padding:4px 11px; font-size:11.5px; cursor:pointer; font-weight:500; }}
+  .q-pill:hover {{ border-color:#6B7280; color:#FFFFFF; }}
+  .q-pill.active {{ background:#F9FAFB; color:#111827; border-color:#F9FAFB; font-weight:700; }}
+  .theme-select {{ background:#27292E; color:#F9FAFB; border:1px solid #3F424A; border-radius:6px; padding:6px 10px; font-size:12px; outline:none; cursor:pointer; max-width:260px; }}
   .copy-btn {{ border:none; background:#07C160; color:#ffffff; padding:7px 15px; border-radius:6px; font-size:12.5px; font-weight:600; cursor:pointer; }}
   .copy-btn:hover {{ background:#06AD56; }}
   .cover-drawer {{ max-width:677px; margin:8px auto 0; font-size:12px; color:#9CA3AF; }}
@@ -1292,11 +1464,12 @@ def build_standalone_preview_page(
   <div class="studio-bar">
     <div class="studio-inner">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        <span style="font-size:11.5px;color:#9CA3AF;">杂志主题：</span>
+        <span style="font-size:11.5px;color:#9CA3AF;">全部版式：</span>
         <select class="theme-select" onchange="switchTheme(this.value)">{options_html}</select>
       </div>
       <button class="copy-btn" id="copyWxBtn" onclick="copyForWeChat()">一键复制公众号富文本</button>
     </div>
+    {quick_pills_html}
     {cover_drawer}
   </div>
 
