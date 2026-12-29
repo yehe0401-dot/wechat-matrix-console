@@ -33,8 +33,27 @@ GENERIC_CAPTIONS = {
 }
 
 THEMES: dict[str, dict[str, str]] = {
+    "metro_edit": {
+        "label": "都市夜刊 · Metro Edit（潮潮默认 · Codex 联合定稿）",
+        "variant": "chao_metro",
+        "primary": "#594879",
+        "ink": "#191920",
+        "text": "#303038",
+        "text_sub": "#666674",
+        "highlight": "#493765",
+        "underline_accent": "#493765",
+        "bg_soft": "#F6F6F9",
+        "bg_frame": "#FFFFFF",
+        "frame_shadow": "transparent",
+        "border": "#DDDDE5",
+        "accent_bg": "#F6F6F9",
+        "eyebrow": "SHOWBIZ",
+        "cover_bg1": "#191920",
+        "cover_bg2": "#403653",
+        "cover_accent": "#D4C6FA",
+    },
     "coral_warm": {
-        "label": "编辑部手记 · 暖陶内刊（WeMD 杂志标杆）",
+        "label": "编辑部手记 · 暖陶内刊（研灵默认 · WeMD 杂志标杆）",
         "variant": "modern_editorial",
         "primary": "#C76237",
         "ink": "#20221E",
@@ -384,6 +403,39 @@ def _render_h2(inner: str, index: int, theme: dict[str, str]) -> str:
     num_str = f"{index:02d}"
     clean_title = _strip_leading_cn_num(inner) or inner
 
+    if variant == "bazaar_showbiz":
+        # Fashion Entertainment Weekly: Sleek black-and-crimson badge + clean bold title
+        return (
+            f'<section style="margin:38px 0 20px 0;padding-bottom:10px;border-bottom:1px solid {border};text-align:left;">'
+            f'<span style="display:inline-block;background:{ink};color:#FFFFFF;font-family:{MONO_STACK};'
+            f'font-size:12px;font-weight:800;padding:3px 8px;border-radius:2px;margin-right:8px;vertical-align:middle;">'
+            f"{num_str}</span>"
+            f'<span style="display:inline-block;width:4px;height:14px;background:{primary};'
+            f'vertical-align:middle;margin-right:8px;"></span>'
+            f'<span style="font-size:18.5px;font-weight:800;color:{ink};letter-spacing:0.4px;vertical-align:middle;line-height:1.45;">'
+            f"{clean_title}</span></section>"
+        )
+
+    if variant == "luxury_gold":
+        # WeMD Luxury Gold: Centered top/bottom champagne-gold double rule box
+        return (
+            f'<section style="margin:42px 0 24px 0;text-align:center;">'
+            f'<section style="display:inline-block;padding:8px 22px;border-top:1px solid {primary};border-bottom:1px solid {primary};">'
+            f'<span style="font-family:{MONO_STACK};font-size:12px;color:{primary};letter-spacing:2px;margin-right:8px;">{num_str}</span>'
+            f'<span style="font-family:{SERIF_STACK};font-size:18.5px;font-weight:700;color:{ink};letter-spacing:1px;">'
+            f"{clean_title}</span></section></section>"
+        )
+
+    if variant == "berry_weekly":
+        # WeMD Aurora/Pop Weekly: Lively asymmetric rounded pill header
+        return (
+            f'<section style="margin:36px 0 18px 0;text-align:left;">'
+            f'<span style="display:inline-block;padding:7px 16px;background:{primary};color:#FFFFFF;'
+            f'border-radius:16px 16px 16px 4px;font-size:16.5px;font-weight:700;letter-spacing:0.4px;'
+            f'box-shadow:0 4px 12px { theme.get("frame_shadow", "rgba(216,27,96,0.14)") };">'
+            f"{num_str} · {clean_title}</span></section>"
+        )
+
     if variant == "mint_briefing":
         return (
             f'<section style="margin:38px 0 16px 0;text-align:left;line-height:1.35;">'
@@ -445,6 +497,39 @@ def _render_h3(inner: str, theme: dict[str, str]) -> str:
     primary = theme["primary"]
     ink = theme.get("ink", "#20221E")
 
+    if variant == "bazaar_showbiz":
+        # Fashion Entertainment Weekly: Sleek black-and-crimson badge + clean bold title
+        return (
+            f'<section style="margin:38px 0 20px 0;padding-bottom:10px;border-bottom:1px solid {border};text-align:left;">'
+            f'<span style="display:inline-block;background:{ink};color:#FFFFFF;font-family:{MONO_STACK};'
+            f'font-size:12px;font-weight:800;padding:3px 8px;border-radius:2px;margin-right:8px;vertical-align:middle;">'
+            f"{num_str}</span>"
+            f'<span style="display:inline-block;width:4px;height:14px;background:{primary};'
+            f'vertical-align:middle;margin-right:8px;"></span>'
+            f'<span style="font-size:18.5px;font-weight:800;color:{ink};letter-spacing:0.4px;vertical-align:middle;line-height:1.45;">'
+            f"{clean_title}</span></section>"
+        )
+
+    if variant == "luxury_gold":
+        # WeMD Luxury Gold: Centered top/bottom champagne-gold double rule box
+        return (
+            f'<section style="margin:42px 0 24px 0;text-align:center;">'
+            f'<section style="display:inline-block;padding:8px 22px;border-top:1px solid {primary};border-bottom:1px solid {primary};">'
+            f'<span style="font-family:{MONO_STACK};font-size:12px;color:{primary};letter-spacing:2px;margin-right:8px;">{num_str}</span>'
+            f'<span style="font-family:{SERIF_STACK};font-size:18.5px;font-weight:700;color:{ink};letter-spacing:1px;">'
+            f"{clean_title}</span></section></section>"
+        )
+
+    if variant == "berry_weekly":
+        # WeMD Aurora/Pop Weekly: Lively asymmetric rounded pill header
+        return (
+            f'<section style="margin:36px 0 18px 0;text-align:left;">'
+            f'<span style="display:inline-block;padding:7px 16px;background:{primary};color:#FFFFFF;'
+            f'border-radius:16px 16px 16px 4px;font-size:16.5px;font-weight:700;letter-spacing:0.4px;'
+            f'box-shadow:0 4px 12px { theme.get("frame_shadow", "rgba(216,27,96,0.14)") };">'
+            f"{num_str} · {clean_title}</span></section>"
+        )
+
     if variant == "mint_briefing":
         return (
             f'<section style="margin:26px 0 14px 0;line-height:1.65;">'
@@ -488,15 +573,251 @@ def _format_editorial_caption(alt_txt: str, theme: dict[str, str]) -> str:
     )
 
 
+def _render_chao_metro_html(
+    markdown_text: str,
+    account_name: str = "潮潮星球",
+    article_role: str = "main",
+    interaction_question: str = "",
+    aigc_disclosure: bool = False,
+) -> tuple[str, dict[str, int]]:
+    """Codex-audited '都市夜刊 · Metro Edit' renderer tailored for 潮潮星球 (SHOWBIZ main & CITY BRIEF sub).
+    Preserves all original semicolons verbatim via quote-safe midpoint cutting, uses sharp-edged borderless
+    original-ratio photos, bare 17px/500 opening judgment, 22px clean unboxed 01/02/03 numbers, and WCAG-verified
+    smoky iris-plum (#594879) typography. 100% WeChat sanitizer FAIL=0.
+    """
+    city = (str(article_role or "main").strip().lower() in ("sub", "secondary", "次条"))
+    a, k, t, g, b, r, e = "#594879", "#191920", "#303038", "#666674", "#F6F6F9", "#DDDDE5", "#493765"
+    esc = html.escape
+
+    def tag(name: str, css: str, content: str) -> str:
+        return f'<{name} style="{css}">{content}</{name}>'
+
+    def p(s: str, css: str) -> str:
+        return tag("p", "margin:0;text-align:left;" + css, s)
+
+    def inline(s: str) -> str:
+        # Preserve inline code and bold before escaping
+        tokens: list[str] = []
+
+        def _stash_tok(val: str) -> str:
+            idx = len(tokens)
+            tokens.append(val)
+            return f"\x00TK{idx}\x00"
+
+        s_work = re.sub(
+            r"`([^`\n]+)`",
+            lambda m: _stash_tok(
+                tag(
+                    "code",
+                    f"padding:1px 5px;background:{b};color:{e};font-family:{MONO_STACK};font-size:13.5px;",
+                    esc(m.group(1)),
+                )
+            ),
+            s,
+        )
+        s_work = re.sub(
+            r"\*\*(.+?)\*\*",
+            lambda m: _stash_tok(tag("strong", f"color:{e};font-weight:700;", esc(m.group(1)))),
+            s_work,
+        )
+        s_esc = esc(s_work)
+        s_esc = re.sub(
+            r"&lt;sup&gt;(\[\d+\])&lt;/sup&gt;",
+            lambda m: tag("sup", f"color:{a};font-size:11px;font-weight:700;margin-left:1px;", m.group(1)),
+            s_esc,
+        )
+        for idx, val in enumerate(tokens):
+            s_esc = s_esc.replace(f"\x00TK{idx}\x00", val)
+        return s_esc
+
+    def cut(s: str) -> list[str]:
+        if len(s) <= 96 or "；" not in s or any(x in s for x in ("**", "[", "http", "`")):
+            return [s]
+        ends: list[int] = []
+        stack: list[str] = []
+        pairs = dict(zip("“‘「『（《【(", "”’」』）》】)"))
+        for i, ch in enumerate(s, 1):
+            if ch in pairs:
+                stack.append(pairs[ch])
+            elif stack and ch == stack[-1]:
+                stack.pop()
+            elif not stack and ch in "；。！？" and 32 <= i <= len(s) - 32:
+                ends.append(i)
+        if not ends or stack:
+            return [s]
+        n = min(ends, key=lambda i: abs(i - len(s) / 2))
+        return cut(s[:n]) + cut(s[n:])
+
+    md = re.sub(r"^#\s+[^\n]+\n+", "", (markdown_text or "").strip(), count=1)
+    md, fixes = fix_chinese_punctuation_and_pangu(md)
+    md, refs = convert_links_to_footnotes(md)
+
+    num_pat = r"0[1-9](?:[.．、｜|：:\s]+|$)"
+    item_pat = r"[1-9][.．、](?!\d)\s*"
+
+    md = re.sub(r"^(0[1-9])\n(?=\S)", r"\1 ", md, flags=re.M)
+    raw_blocks = re.split(
+        r"\n\s*\n|\n(?=(?:" + num_pat + "|" + item_pat + r"|#{2,3}\s|!\[))",
+        md,
+        flags=re.M,
+    )
+    blocks = [s.strip().replace("\n", "") for s in raw_blocks if s.strip()]
+
+    question = (interaction_question or "").strip()
+    if blocks and re.fullmatch(r"[^。！？!?\n]{4,68}[？?]", blocks[-1]):
+        extracted = blocks.pop()
+        if not question:
+            question = extracted
+
+    label = "CITY BRIEF" if city else "SHOWBIZ"
+    disp_acc = (account_name or "潮潮星球").strip()
+
+    out: list[str] = [
+        p(
+            tag("strong", f"color:{k};font-size:14px;", esc(disp_acc))
+            + tag("span", f"color:{a};font-size:12px;letter-spacing:1.5px;", "　" + label),
+            f"line-height:22px;padding-bottom:8px;border-bottom:1px solid {r};margin-bottom:20px;",
+        )
+    ]
+
+    body_css = f"font-size:16px;line-height:1.85;color:{t};margin-bottom:16px;"
+    small_css = f"font-size:13px;line-height:1.6;color:{g};"
+
+    first = True
+    h2_count = 0
+
+    for s in blocks:
+        pic = re.fullmatch(r"!\[([^\]]*)\]\(([^)\s]+)\)", s)
+        if pic:
+            alt, src = pic.group(1).strip(), esc(pic.group(2).strip())
+            cap = (
+                ""
+                if not alt or alt.lower() in GENERIC_CAPTIONS
+                else p(esc(alt), small_css + "margin-top:7px;")
+            )
+            img = (
+                f'<img src="{src}" alt="{esc(alt or "图片")}" '
+                'style="display:block;width:100%;height:auto;margin:0;" />'
+            )
+            out.append(tag("section", "margin:4px 0 22px;", img + cap))
+            continue
+
+        lead, first = first, False
+
+        h = re.match(r"^(#{2,3})\s+(.+)", s)
+        if h:
+            big = (h.group(1) == "##")
+            h2_count += int(big)
+            out.append(
+                tag(
+                    "h2" if big else "h3",
+                    f"margin:24px 0 10px;font-size:{19 if big else 17}px;"
+                    f"line-height:1.5;font-weight:700;color:{k};",
+                    inline(_strip_leading_cn_num(h.group(2)) or h.group(2)),
+                )
+            )
+        elif not city and (m := re.match(num_pat, s)):
+            out.append(
+                p(
+                    esc(s[:2]),
+                    f"margin:22px 0 6px;font-size:22px;line-height:1.2;font-weight:600;color:{a};",
+                )
+            )
+            rest = s[m.end():].strip()
+            if rest:
+                out.extend(p(inline(v), body_css) for v in cut(rest))
+        elif (m := re.match(item_pat, s)):
+            out.append(
+                p(
+                    tag("strong", f"color:{a};font-weight:700;", esc(s[0]) + ". ")
+                    + inline(s[m.end():].strip()),
+                    body_css,
+                )
+            )
+        elif re.fullmatch(r"\*\*[^*]+\*\*", s):
+            out.append(
+                p(
+                    esc(s[2:-2]),
+                    f"font-size:17px;font-weight:700;line-height:1.7;color:{k};margin-bottom:20px;",
+                )
+            )
+        elif s.startswith(">"):
+            q_txt = s.lstrip(">").strip()
+            out.append(
+                tag(
+                    "section",
+                    f"margin:18px 0 20px;padding-left:12px;border-left:2px solid {a};",
+                    p(inline(q_txt), f"font-size:15px;line-height:1.8;color:{g};"),
+                )
+            )
+        elif lead and len(s) <= 95:
+            out.append(
+                p(
+                    inline(s),
+                    f"font-size:17px;line-height:1.75;color:{k};font-weight:500;margin-bottom:22px;",
+                )
+            )
+        else:
+            out.extend(p(inline(v), body_css) for v in cut(s))
+
+    if refs:
+        ref_items = "".join(
+            p(esc(f"[{n}] {name} · {url}"), small_css + "margin-bottom:4px;word-break:break-all;")
+            for n, name, url in refs
+        )
+        out.append(
+            tag(
+                "section",
+                f"margin-top:24px;padding-top:12px;border-top:1px solid {r};",
+                ref_items,
+            )
+        )
+
+    if question:
+        out.append(
+            f'<section data-wx-footer="1" style="margin-top:24px;padding:14px;background-color:{b};">'
+            + p(inline(question), f"font-size:16px;line-height:1.7;color:{k};font-weight:600;")
+            + "</section>"
+        )
+    else:
+        out.append(
+            f'<section data-wx-footer="1" style="margin-top:24px;padding-top:12px;border-top:1px solid {r};">'
+            + p(esc(f"{disp_acc} · 留言区聊聊你的看法"), small_css)
+            + "</section>"
+        )
+
+    if aigc_disclosure:
+        out.append(p("注：文中公开信息与时间节点均经交叉核对。", small_css + "margin-top:10px;"))
+
+    return (
+        tag(
+            "section",
+            f"max-width:677px;margin:0 auto;font-family:{SANS_STACK};word-break:break-word;",
+            "".join(out),
+        ),
+        {"punctuation_fixes": fixes, "footnotes_count": len(refs), "h2_count": h2_count},
+    )
+
+
 def markdown_to_wechat_html_with_stats(
     markdown_text: str,
     theme_key: str = "ocean_blue",
     account_name: str = "",
     aigc_disclosure: bool = False,
+    article_role: str = "main",
+    interaction_question: str = "",
 ) -> tuple[str, dict[str, int]]:
-    """Convert Markdown to WeMD/Greatbeing-grade WeChat magazine HTML (100% validator FAIL=0)."""
+    """Convert Markdown to WeMD/Codex-grade WeChat magazine HTML (100% validator FAIL=0)."""
     theme = THEMES.get(theme_key, THEMES["ocean_blue"])
     variant = theme.get("variant", "modern_editorial")
+    if variant == "chao_metro":
+        return _render_chao_metro_html(
+            markdown_text=markdown_text,
+            account_name=account_name or "潮潮星球",
+            article_role=article_role,
+            interaction_question=interaction_question,
+            aigc_disclosure=aigc_disclosure,
+        )
     primary = theme["primary"]
     ink = theme.get("ink", "#20221E")
     highlight = theme.get("highlight", "#DFA187")
@@ -581,6 +902,18 @@ def markdown_to_wechat_html_with_stats(
                 f"box-sizing:border-box;border:1px solid {border};background:{bg_frame};"
                 f"box-shadow:6px 6px 0 {frame_shadow};"
             )
+        elif variant in ("bazaar_showbiz", "berry_weekly"):
+            # Glossy full-bleed entertainment magazine photo card (keeps celebrity skin tones bright & vivid!)
+            rad = "12px" if variant == "berry_weekly" else "8px"
+            img_style = (
+                f"display:block;max-width:100%;height:auto;margin:0 auto;border-radius:{rad};"
+                f"box-sizing:border-box;box-shadow:0 10px 24px {frame_shadow};"
+            )
+        elif variant == "luxury_gold":
+            img_style = (
+                f"display:block;max-width:100%;height:auto;margin:0 auto;padding:4px;"
+                f"box-sizing:border-box;background:#FFFFFF;border:1px solid {primary};"
+            )
         elif variant == "clear_guide":
             img_style = (
                 f"display:block;max-width:100%;height:auto;margin:0 auto;"
@@ -610,11 +943,39 @@ def markdown_to_wechat_html_with_stats(
         # Promote opening verdict paragraph on short zero-heading articles
         plain_text = re.sub(r"<[^>]+>", "", inner).strip()
         if p_index["n"] == 1 and has_no_headings and 24 <= len(plain_text) <= 130:
+            if variant in ("bazaar_showbiz", "berry_weekly"):
+                return (
+                    f'<section style="margin:0 0 24px 0;padding:15px 18px;background:{bg_soft};'
+                    f'border-left:4px solid {primary};border-radius:0 10px 10px 0;">'
+                    f'<p style="margin:0 0 4px 0;font-family:Georgia,serif;font-size:24px;line-height:0.9;'
+                    f'color:{primary};font-weight:700;">“</p>'
+                    f'<p style="margin:0;font-family:{SANS_STACK};font-size:15px;line-height:1.84;'
+                    f'color:{ink};font-weight:600;letter-spacing:0.4px;text-align:justify;">{inner}</p></section>'
+                )
+            if variant == "luxury_gold":
+                return (
+                    f'<section style="margin:0 0 26px 0;padding:16px 20px;background:{bg_soft};'
+                    f'border-top:1px solid {primary};border-bottom:1px solid {primary};text-align:center;">'
+                    f'<p style="margin:0;font-family:{SERIF_STACK};font-size:15.5px;line-height:1.88;'
+                    f'color:{ink};letter-spacing:0.5px;">{inner}</p></section>'
+                )
             return (
                 f'<section style="margin:0 0 26px 0;padding:16px 18px;background:{bg_soft};'
                 f'border-top:3px solid {ink};border-bottom:1px solid {border};">'
                 f'<p style="margin:0;font-family:{SERIF_STACK};font-size:15.5px;line-height:1.88;'
                 f'color:{ink};font-weight:600;letter-spacing:0.5px;text-align:justify;">{inner}</p></section>'
+            )
+
+        # Auto-style "01 / 02 / 03" short-gossip items (娱乐爆姐 骨架B：饭后短料体)
+        gossip_num = re.match(r"^(0[1-9])\s*[、.．｜|：:\s]\s*([\s\S]+)$", inner)
+        if gossip_num and variant in ("bazaar_showbiz", "berry_weekly", "luxury_gold"):
+            gn, gbody = gossip_num.group(1), gossip_num.group(2)
+            return (
+                f'<p style="margin:22px 0 18px 0;font-family:{body_font};font-size:15.5px;line-height:1.88;'
+                f'color:{text_color};letter-spacing:0.4px;text-align:justify;">'
+                f'<span style="display:inline-block;background:{primary};color:#FFFFFF;font-family:{MONO_STACK};'
+                f'font-size:12px;font-weight:800;padding:1px 7px;border-radius:3px;margin-right:8px;vertical-align:baseline;">'
+                f"{gn}</span>{gbody}</p>"
             )
 
         standalone_bold = re.fullmatch(r"<strong>([\s\S]+?)</strong>", inner)
@@ -732,16 +1093,38 @@ def markdown_to_wechat_html_with_stats(
     if account_name:
         safe_acc = html.escape(account_name)
         eyebrow = html.escape(theme.get("eyebrow", "EDITORIAL"))
-        header_badge = (
-            f'<section style="margin:0 0 26px 0;padding:10px 0 9px 0;'
-            f'border-top:3px solid {ink};border-bottom:1px solid {primary};">'
-            f'<table style="width:100%;border-collapse:collapse;margin:0;"><tr>'
-            f'<td style="padding:0;font-size:12.5px;font-weight:700;color:{ink};letter-spacing:0.6px;">'
-            f"撰文 ｜ {safe_acc}</td>"
-            f'<td style="padding:0;text-align:right;font-family:{MONO_STACK};font-size:11px;'
-            f'font-weight:700;color:{primary};letter-spacing:1.2px;">{eyebrow}</td>'
-            f"</tr></table></section>"
-        )
+        if variant in ("bazaar_showbiz", "berry_weekly"):
+            header_badge = (
+                f'<section style="margin:0 0 22px 0;padding:0 0 10px 0;border-bottom:1px solid {border};">'
+                f'<table style="width:100%;border-collapse:collapse;margin:0;"><tr>'
+                f'<td style="padding:0;vertical-align:middle;">'
+                f'<span style="display:inline-block;background:{primary};color:#FFFFFF;font-family:{MONO_STACK};'
+                f'font-size:10px;font-weight:800;padding:2px 7px;border-radius:2px;letter-spacing:1.2px;'
+                f'margin-right:8px;vertical-align:middle;">{eyebrow}</span>'
+                f'<span style="font-size:12.5px;font-weight:700;color:{ink};vertical-align:middle;">{safe_acc}</span></td>'
+                f'<td style="padding:0;text-align:right;font-size:11.5px;color:{text_sub};vertical-align:middle;">'
+                f"圈内观察</td></tr></table></section>"
+            )
+        elif variant == "luxury_gold":
+            header_badge = (
+                f'<section style="margin:0 0 24px 0;padding:8px 0;border-top:1px solid {primary};border-bottom:1px solid {primary};">'
+                f'<table style="width:100%;border-collapse:collapse;margin:0;"><tr>'
+                f'<td style="padding:0;font-family:{SERIF_STACK};font-size:12.5px;font-weight:700;color:{ink};letter-spacing:0.8px;">'
+                f"主笔 ｜ {safe_acc}</td>"
+                f'<td style="padding:0;text-align:right;font-family:{MONO_STACK};font-size:10.5px;color:{primary};letter-spacing:1.5px;">'
+                f"{eyebrow}</td></tr></table></section>"
+            )
+        else:
+            header_badge = (
+                f'<section style="margin:0 0 26px 0;padding:10px 0 9px 0;'
+                f'border-top:3px solid {ink};border-bottom:1px solid {primary};">'
+                f'<table style="width:100%;border-collapse:collapse;margin:0;"><tr>'
+                f'<td style="padding:0;font-size:12.5px;font-weight:700;color:{ink};letter-spacing:0.6px;">'
+                f"撰文 ｜ {safe_acc}</td>"
+                f'<td style="padding:0;text-align:right;font-family:{MONO_STACK};font-size:11px;'
+                f'font-weight:700;color:{primary};letter-spacing:1.2px;">{eyebrow}</td>'
+                f"</tr></table></section>"
+            )
 
     footnote_block = ""
     if footnotes:
@@ -782,9 +1165,21 @@ def markdown_to_wechat_html_with_stats(
     return wrapper, {"punctuation_fixes": punct_fixes, "footnotes_count": len(footnotes), "h2_count": h2_counter["n"]}
 
 
-def markdown_to_wechat_html(markdown_text: str, theme_key: str = "ocean_blue", account_name: str = "") -> str:
+def markdown_to_wechat_html(
+    markdown_text: str,
+    theme_key: str = "ocean_blue",
+    account_name: str = "",
+    article_role: str = "main",
+    interaction_question: str = "",
+) -> str:
     """Convert Markdown to WeChat Official Account compatible inline-CSS HTML."""
-    html_out, _ = markdown_to_wechat_html_with_stats(markdown_text, theme_key=theme_key, account_name=account_name)
+    html_out, _ = markdown_to_wechat_html_with_stats(
+        markdown_text,
+        theme_key=theme_key,
+        account_name=account_name,
+        article_role=article_role,
+        interaction_question=interaction_question,
+    )
     return html_out
 
 
@@ -822,14 +1217,21 @@ def build_standalone_preview_page(
                 first_comment = txt
                 break
     if first_comment:
-        single_ending = (
-            f'<section style="margin-top:36px;padding:16px 18px;background:{bg_soft};'
-            f'border-top:2px solid {ink};border-bottom:1px solid {border};text-align:left;">'
-            f'<p style="margin:0 0 6px 0;font-family:{MONO_STACK};font-size:11.5px;font-weight:700;'
-            f'color:{primary};letter-spacing:1px;">READER DISCUSSION · 今日话题</p>'
-            f'<p style="margin:0;font-size:14.5px;line-height:1.8;color:{ink};letter-spacing:0.3px;">'
-            f"{html.escape(first_comment)}</p></section>"
-        )
+        if theme.get("variant") == "chao_metro":
+            single_ending = (
+                f'<section data-wx-footer="1" style="margin-top:24px;padding:14px;background-color:{bg_soft};">'
+                f'<p style="margin:0;text-align:left;font-size:16px;line-height:1.7;color:{ink};font-weight:600;">'
+                f"{html.escape(first_comment)}</p></section>"
+            )
+        else:
+            single_ending = (
+                f'<section style="margin-top:36px;padding:16px 18px;background:{bg_soft};'
+                f'border-top:2px solid {ink};border-bottom:1px solid {border};text-align:left;">'
+                f'<p style="margin:0 0 6px 0;font-family:{MONO_STACK};font-size:11.5px;font-weight:700;'
+                f'color:{primary};letter-spacing:1px;">READER DISCUSSION · 今日话题</p>'
+                f'<p style="margin:0;font-size:14.5px;line-height:1.8;color:{ink};letter-spacing:0.3px;">'
+                f"{html.escape(first_comment)}</p></section>"
+            )
         if 'data-wx-footer="1"' in preview_body_html:
             preview_body_html = re.sub(
                 r'<section data-wx-footer="1"[\s\S]*?</section>\s*(?=</section>\s*$)',

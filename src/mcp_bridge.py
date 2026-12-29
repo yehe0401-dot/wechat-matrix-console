@@ -282,6 +282,8 @@ def ingest_external_written_article(payload: dict[str, Any]) -> dict[str, Any]:
         theme_key=theme_style,
         account_name=account["name"],
         aigc_disclosure=False,
+        article_role=role,
+        interaction_question=(comments_list[0] if comments_list else ""),
     )
     qr = audit_article_quality(
         markdown_clean,
@@ -407,13 +409,17 @@ def render_draft_preview_live(draft_id: int, theme_override: str = "") -> str:
     role = str(draft.get("article_role") or "main")
     cover_url = str(draft.get("cover_file") or "")
 
-    # Always render fresh HTML from markdown so formatter v3.0 magazine upgrades apply to all existing drafts immediately
+    # Always render fresh HTML from markdown so formatter v4.0 magazine upgrades apply to all existing drafts immediately
     md_fixed, cached_imgs = _cache_markdown_images(md_raw)
+    comments_list = draft.get("author_comments") or []
+    first_q = str(comments_list[0]).strip() if comments_list else ""
     html_out, _ = markdown_to_wechat_html_with_stats(
         md_fixed,
         theme_key=theme_style,
         account_name=acct_name,
         aigc_disclosure=False,
+        article_role=role,
+        interaction_question=first_q,
     )
 
     # Ensure cover file exists on disk (re-crop from first real photo or regenerate if missing after Cloud Run restart)
