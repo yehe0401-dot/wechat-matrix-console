@@ -285,15 +285,19 @@ function getThemeMap() {
     : DEFAULT_THEMES;
 }
 
-function getThemeOptionsHtml(selectedKey) {
+function getThemeOptionsHtml(selectedKey, includeRandom = false) {
   const map = getThemeMap();
   const cur = selectedKey || 'coral_warm';
+  const randOpt = includeRandom
+    ? `<option value="random" ${cur==='random'?'selected':''}>🎲 随机抽取该号专属 4 款框架（不与上篇重复）</option>`
+    : '';
   const renderOpt = (k) => map[k] ? `<option value="${esc(k)}" ${cur===k?'selected':''}>${esc(map[k])}</option>` : '';
   const chaoOpts = CHAO_THEME_KEYS.map(renderOpt).join('');
   const ylOpts = YANLING_THEME_KEYS.map(renderOpt).join('');
   const used = new Set([...CHAO_THEME_KEYS, ...YANLING_THEME_KEYS]);
   const otherOpts = Object.keys(map).filter(k => !used.has(k)).map(renderOpt).join('');
   return [
+    randOpt,
     chaoOpts ? `<optgroup label="潮潮星球 · 娱乐头条 4 套独立架构">${chaoOpts}</optgroup>` : '',
     ylOpts ? `<optgroup label="研灵同学 · 深度头条 4 套独立架构">${ylOpts}</optgroup>` : '',
     otherOpts ? `<optgroup label="其他通用版式">${otherOpts}</optgroup>` : '',
@@ -1475,8 +1479,9 @@ function copyWebTaskPrompt(topicIds) {
     angleNote ? `\n【补充切入要求】\n${angleNote}` : '',
     instr ? `\n【严格遵守的写作指令：${instr.name || instr.title}】\n（你也可直接调用 MCP 工具 get_writing_instructions(instruction_id=${instr.id}) 读取完整指令）\n${(instr.content || '').slice(0, 6000)}` : '',
     '',
-    '【写完后自动交稿步骤】',
-    `请直接调用已连接的 MCP 工具 submit_written_article，把最终标题、digest 摘要、完整 Markdown 正文（内嵌你抓到的真实配图 URL）、cover_image_url（真实封面原图 URL）、account_name="${acctName}"、author_comments（4条作者视角互动评论）提交到工作台自动完成微信公众号排版！`,
+    '【写完后自动交稿步骤（自动随机抽选专属 4 款框架）】',
+    `请直接调用已连接的 MCP 工具 submit_written_article，把最终标题、digest 摘要、完整 Markdown 正文（内嵌你抓到的真实配图 URL）、cover_image_url（真实封面原图 URL）、account_name="${acctName}"、theme_style="random"、author_comments（4条作者视角互动评论）提交到工作台！`,
+    '注意：theme_style 请传 "random" 或留空，工作台会自动在该号专属的 4 款独立排版框架中不重复随机抽选（潮潮星球地域次条自动锁定 CITY BRIEF）。',
   ].filter(Boolean).join('\n');
 
   navigator.clipboard.writeText(promptText).then(() => {
@@ -1505,9 +1510,13 @@ function openMcpGuideModal() {
           <li><code>get_morning_and_realtime_topics</code>：拉取早间 4 源（36氪/IT之家/虎嗅/财联社）、微博文娱榜与实时热榜</li>
           <li><code>get_writing_instructions</code>：读取你在「写作指令库」录入的 2 篇完整写作指示全文</li>
           <li><code>list_target_accounts</code>：读取旗下公众号画像（自动脱敏，不暴露密钥）</li>
-          <li><code>submit_written_article</code>：<b>核心交稿工具</b>——写完稿连同真实配图 URL 提交进来，自动完成公众号杂志排版 + 横封/方封 + 合规体检，存入「草稿与排版」等待推微信草稿箱</li>
+          <li><code>submit_written_article</code>：<b>核心交稿工具</b>——提交成稿与真实配图 URL（<code>theme_style</code> 留空或传 <code>"random"</code>），系统自动在<b>潮潮星球 4 款头条框架 / 研灵同学 4 款深度框架</b>中每次不重复随机抽取（地域次条自动锁定 <code>CITY BRIEF</code>）并存入草稿队列</li>
           <li><code>list_pending_layout_drafts</code>：查看待推草稿列表与预览链接</li>
         </ul>
+      </div>
+      <div class="panel" style="margin:0;padding:10px 12px;background:var(--surface-soft)">
+        <div style="font-weight:700;font-size:12.5px;margin-bottom:4px">给 Gemini 网页端「任务模式」的一句话交稿指令（可直接复制）：</div>
+        <div style="font-size:12px;color:var(--text-2);background:#fff;padding:8px 10px;border-radius:6px;border:1px solid var(--line)">写完后请调用 MCP 工具 <code>submit_written_article</code> 推送到工作台，标明 <code>account_name</code>（潮潮星球 或 研灵同学）和 <code>article_role</code>（main 或 sub），<code>theme_style</code> 传 <code>"random"</code> 让工作台每次在 4 款专属排版框架中自动不重复随机抽取。</div>
       </div>
     </div>
   `, `<button class="btn btn-primary" onclick="closeModal()">知道了</button>`);
@@ -1528,6 +1537,9 @@ function openPasteWebArticleModal() {
           </select>
         </label>
       </div>
+      <label style="font-size:12.5px;font-weight:700">排版框架（默认每次自动随机抽取该号专属 4 款框架，不与上一篇重复）
+        <select id="ingTheme" class="select" style="margin-top:4px">${getThemeOptionsHtml('random', true)}</select>
+      </label>
       <label style="font-size:12.5px;font-weight:700">文章标题（留空自动取正文第一行）
         <input id="ingTitle" class="input" style="margin-top:4px" placeholder="粘贴标题…">
       </label>
@@ -1550,6 +1562,7 @@ async function submitPasteWebArticle() {
   const payload = {
     account_id: Number(document.getElementById('ingAcctId')?.value || 0) || null,
     article_role: document.getElementById('ingRole')?.value || 'main',
+    theme_style: document.getElementById('ingTheme')?.value || 'random',
     title: (document.getElementById('ingTitle')?.value || '').trim(),
     cover_image_url: (document.getElementById('ingCoverUrl')?.value || '').trim(),
     markdown,
@@ -1837,8 +1850,8 @@ function renderDrafts() {
         </div>` : ''}
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--text-3)">
         <span>生成于 ${esc(d.created_at || '')}${d.updated_at && d.updated_at !== d.created_at ? ` · 更新 ${esc(d.updated_at.slice(5, 16))}` : ''}</span>
-        <select class="draft-theme-select" title="一键切换杂志排版主题并重绘封面" onchange="quickSwitchDraftTheme(${d.id}, this.value)">
-          ${getThemeOptionsHtml(d.theme_style || 'ocean_blue')}
+        <select class="draft-theme-select" title="一键切换或随机抽取杂志排版框架并重绘封面" onchange="quickSwitchDraftTheme(${d.id}, this.value)">
+          ${getThemeOptionsHtml(d.theme_style || 'coral_warm', true)}
         </select>
       </div>
       ${d.recipe_note ? `<div style="font-size:11.5px;color:var(--text-3);background:var(--surface-soft);padding:6px 9px;border-radius:8px;border:1px solid var(--line)">${esc(d.recipe_note)}</div>` : ''}

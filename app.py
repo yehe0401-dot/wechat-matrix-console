@@ -80,7 +80,7 @@ from src.db import (
     update_draft_content,
 )
 from src.fetcher import fetch_all_hot_topics
-from src.formatter import THEMES, build_standalone_preview_page, markdown_to_wechat_html, markdown_to_wechat_html_with_stats
+from src.formatter import THEMES, build_standalone_preview_page, markdown_to_wechat_html, markdown_to_wechat_html_with_stats, pick_random_account_theme
 from src.mcp_bridge import (
     MCP_TOOLS_SCHEMA,
     handle_mcp_jsonrpc,
@@ -616,8 +616,22 @@ async def api_update_draft(draft_id: int, body: DraftUpdateIn) -> dict[str, Any]
         existing = get_draft(draft_id)
         if not existing:
             raise ValueError(f"草稿 #{draft_id} 不存在")
-        style = body.theme_style or existing.get("theme_style") or "ocean_blue"
-        html_out, fmt_stats = markdown_to_wechat_html_with_stats(body.markdown, style, existing["account_name"])
+        req_style = (body.theme_style or "").strip()
+        if req_style.lower() in ("random", "auto", "rand", "随机"):
+            style, _ = pick_random_account_theme(
+                account_name=existing["account_name"],
+                article_role=str(existing.get("article_role") or "main"),
+                explicit_theme="random",
+                last_used_theme=str(existing.get("theme_style") or ""),
+            )
+        else:
+            style = req_style or existing.get("theme_style") or "coral_warm"
+        html_out, fmt_stats = markdown_to_wechat_html_with_stats(
+            body.markdown,
+            style,
+            existing["account_name"],
+            article_role=str(existing.get("article_role") or "main"),
+        )
         prev_qr = existing.get("quality_report") or {}
         q_rep = audit_article_quality(
             body.markdown,

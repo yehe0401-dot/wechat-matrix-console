@@ -40,9 +40,11 @@ from src.db import (
 from src.fetcher import fetch_all_hot_topics
 from src.formatter import (
     CHAO_HEADLINE_THEMES,
+    THEMES,
     YANLING_HEADLINE_THEMES,
     build_standalone_preview_page,
     markdown_to_wechat_html_with_stats,
+    pick_random_account_theme,
 )
 from src.writer import audit_article_quality
 
@@ -196,26 +198,21 @@ def ingest_external_written_article(payload: dict[str, Any]) -> dict[str, Any]:
     role = "sub" if str(payload.get("article_role") or "main").strip().lower() in ("sub", "secondary", "次条") else "main"
     explicit_theme = (payload.get("theme_style") or "").strip()
     acc_name = str(account.get("name") or "")
-    if "潮潮" in acc_name and role == "sub":
-        # Lock regional sub-articles to the approved CITY BRIEF layout
-        theme_style = "metro_edit"
-    elif role == "main" and ("潮潮" in acc_name or "研灵" in acc_name):
-        ring = CHAO_HEADLINE_THEMES if "潮潮" in acc_name else YANLING_HEADLINE_THEMES
-        if explicit_theme in ring and explicit_theme != account.get("theme_color"):
-            theme_style = explicit_theme
-        else:
-            # Auto-rotate across the 4 structurally distinct headline layouts so daily drafts never repeat skeleton
-            prev_mains = [
-                d for d in list_drafts(account_id=int(account["id"]))
-                if str(d.get("article_role") or "main") == "main"
-            ]
-            last_theme = str(prev_mains[0].get("theme_style") or "") if prev_mains else ""
-            if last_theme in ring:
-                theme_style = ring[(ring.index(last_theme) + 1) % len(ring)]
-            else:
-                theme_style = ring[0]
-    else:
-        theme_style = explicit_theme or str(account.get("theme_color") or "ocean_blue").strip()
+    # Prevent legacy static account.theme_color from blocking automatic 4-framework random selection
+    if explicit_theme and explicit_theme == str(account.get("theme_color") or "").strip() and not payload.get("force_theme"):
+        explicit_theme = "random"
+    prev_same_role = [
+        d for d in list_drafts(account_id=int(account["id"]))
+        if str(d.get("article_role") or "main") == role
+    ]
+    last_theme = str(prev_same_role[0].get("theme_style") or "") if prev_same_role else ""
+    theme_style, theme_pick_mode = pick_random_account_theme(
+        account_name=acc_name,
+        article_role=role,
+        explicit_theme=explicit_theme,
+        last_used_theme=last_theme,
+        fallback_theme=str(account.get("theme_color") or "coral_warm").strip(),
+    )
     schedule_slot = (payload.get("schedule_slot") or ("次条 · 待排版" if role == "sub" else "头条 · 待排版")).strip()
 
     # Cache Gemini-fetched real images into /previews/ (strictly zero AI image generation)
@@ -332,7 +329,9 @@ def ingest_external_written_article(payload: dict[str, Any]) -> dict[str, Any]:
 
     source_notes = (payload.get("source_notes") or "").strip()
     origin_tag = (payload.get("origin") or "网页任务模式(MCP)").strip()
-    recipe_note = f"[{origin_tag} · 已排版待推公众号草稿箱] {schedule_slot}"
+    short_theme = THEMES.get(theme_style, {}).get("short") or THEMES.get(theme_style, {}).get("label") or theme_style
+    mode_tag = "随机抽选框架" if theme_pick_mode == "random_no_repeat" else ("地域锁定框架" if theme_pick_mode == "locked_regional_sub" else "指定框架")
+    recipe_note = f"[{origin_tag} · {mode_tag}：{short_theme}] {schedule_slot}"
     if source_notes:
         recipe_note += f" ｜ 核验备注：{source_notes[:160]}"
 
@@ -389,6 +388,9 @@ def ingest_external_written_article(payload: dict[str, Any]) -> dict[str, Any]:
         "account_name": account["name"],
         "title": updated["title"],
         "article_role": role,
+        "theme_style": theme_style,
+        "theme_label": THEMES.get(theme_style, {}).get("label", theme_style),
+        "theme_selection_mode": theme_pick_mode,
         "preview_file": pv_url,
         "cover_file": cover_url,
         "cached_image_count": len(cached_imgs),
@@ -430,9 +432,18 @@ def render_draft_preview_live(draft_id: int, theme_override: str = "") -> str:
     if not draft:
         raise ValueError(f"草稿 #{draft_id} 不存在")
     md_raw = str(draft.get("markdown") or "")
-    theme_style = (theme_override or "").strip() or str(draft.get("theme_style") or "ocean_blue")
     acct_name = str(draft.get("account_name") or "公众号")
     role = str(draft.get("article_role") or "main")
+    raw_ovr = (theme_override or "").strip()
+    if raw_ovr.lower() in ("random", "auto", "rand", "随机"):
+        theme_style, _ = pick_random_account_theme(
+            account_name=acct_name,
+            article_role=role,
+            explicit_theme="random",
+            last_used_theme=str(draft.get("theme_style") or ""),
+        )
+    else:
+        theme_style = raw_ovr or str(draft.get("theme_style") or "coral_warm")
     cover_url = str(draft.get("cover_file") or "")
 
     # Always render fresh HTML from markdown so formatter v4.0 magazine upgrades apply to all existing drafts immediately
@@ -637,7 +648,17 @@ MCP_TOOLS_SCHEMA: list[dict[str, Any]] = [
                     "items": {"type": "string"},
                     "description": "可选，2-4个主题标签",
                 },
-                "theme_style": {"type": "string", "description": "可选，排版配色主题键名"},
+                "theme_style": {
+                    "type": "string",
+                    "default": "random",
+                    "description": (
+                        "排版框架键名。默认请留空或传 'random'！系统会自动在该账号专属的 4 款独立排版框架中不重复随机抽取："
+                        "潮潮星球头条随机抽取 film_archive(暗房影志) / rouge_cover(红黑封面) / city_pocket(都市口袋刊) / metro_edit(都市夜刊)，"
+                        "潮潮星球地域次条自动锁定 metro_edit(CITY BRIEF)；"
+                        "研灵同学随机抽取 coral_warm(暖陶内刊) / policy_digest(决策简报) / signal_lab(信号实验室) / blueprint_log(工程手记)。"
+                        "仅当用户明确点名指定某一款时才传具体键名。"
+                    ),
+                },
                 "source_notes": {"type": "string", "description": "可选，发稿前核验来源与版权备注（不混入正文）"},
             },
         },
@@ -717,15 +738,31 @@ async def _execute_mcp_tool(name: str, args: dict[str, Any], base_url: str) -> d
     if name == "list_target_accounts":
         safe = []
         for a in list_accounts(only_enabled=True):
+            aname = str(a.get("name") or "")
+            if "潮潮" in aname:
+                fw_info = {
+                    "headline_frameworks": list(CHAO_HEADLINE_THEMES),
+                    "sub_framework": "metro_edit (locked CITY BRIEF)",
+                    "selection_mode": "random_no_repeat (pass theme_style='random' or omit)",
+                }
+            elif "研灵" in aname:
+                fw_info = {
+                    "headline_frameworks": list(YANLING_HEADLINE_THEMES),
+                    "sub_framework": "random across YANLING_HEADLINE_THEMES",
+                    "selection_mode": "random_no_repeat (pass theme_style='random' or omit)",
+                }
+            else:
+                fw_info = {"selection_mode": "random_no_repeat"}
             safe.append(
                 {
                     "id": a.get("id"),
-                    "name": a.get("name"),
+                    "name": aname,
                     "platform_pool": a.get("platform_pool"),
                     "persona": a.get("persona"),
                     "region_focus": a.get("region_focus"),
                     "audience_profile": a.get("audience_profile"),
-                    "theme_color": a.get("theme_color"),
+                    "theme_color": "random",
+                    "layout_frameworks": fw_info,
                     "main_article_rule": a.get("main_article_rule"),
                     "sub_article_rule": a.get("sub_article_rule"),
                 }
@@ -734,7 +771,10 @@ async def _execute_mcp_tool(name: str, args: dict[str, Any], base_url: str) -> d
 
     if name == "submit_written_article":
         res = ingest_external_written_article({**args, "origin": "Gemini网页任务(MCP)"})
-        if base_url and res.get("preview_file"):
+        did = res.get("draft_id")
+        if base_url and did:
+            res["preview_url"] = f"{base_url.rstrip('/')}/api/drafts/{did}/preview"
+        elif base_url and res.get("preview_file"):
             res["preview_url"] = base_url.rstrip("/") + res["preview_file"]
         return res
 
@@ -743,17 +783,19 @@ async def _execute_mcp_tool(name: str, args: dict[str, Any], base_url: str) -> d
         rows = list_drafts(limit=limit)
         out = []
         for d in rows:
+            did = d.get("id")
             pf = d.get("preview_file") or ""
             out.append(
                 {
-                    "id": d.get("id"),
+                    "id": did,
                     "account_name": d.get("account_name"),
                     "title": d.get("title"),
                     "article_role": d.get("article_role"),
+                    "theme_style": d.get("theme_style"),
                     "schedule_slot": d.get("schedule_slot"),
                     "status": d.get("status"),
                     "created_at": d.get("created_at"),
-                    "preview_url": (base_url.rstrip("/") + pf) if (base_url and pf.startswith("/")) else pf,
+                    "preview_url": f"{base_url.rstrip('/')}/api/drafts/{did}/preview" if (base_url and did) else pf,
                 }
             )
         return {"count": len(out), "drafts": out}
@@ -790,7 +832,8 @@ async def handle_mcp_jsonrpc(body: Any, base_url: str, session_id: str | None = 
                     "serverInfo": {"name": "wechat-matrix-console", "version": "1.0.0"},
                     "instructions": (
                         "这是微信矩阵工作台远程 MCP 服务。写稿前请先调用 get_writing_instructions 读取用户的完整写作指令，"
-                        "并调用 get_morning_and_realtime_topics 获取今日早间资讯或微博文娱榜素材；写完后调用 submit_written_article 提交成稿与真实配图，系统将自动完成微信公众号排版。"
+                        "并调用 get_morning_and_realtime_topics 获取今日早间资讯或微博文娱榜素材；写完后调用 submit_written_article 提交成稿与真实配图。"
+                        "提交时 theme_style 请默认留空或传 'random'，工作台会自动在潮潮星球的 4 款专属框架与研灵同学的 4 款专属框架中每次不重复随机抽取完成排版（潮潮地域次条自动锁定 metro_edit）。"
                     ),
                 },
             },

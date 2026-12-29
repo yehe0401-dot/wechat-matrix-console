@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import html
 import re
+import secrets
 from typing import Any
 
 import markdown as md_lib
@@ -36,6 +37,52 @@ GENERIC_CAPTIONS = {
 
 CHAO_HEADLINE_THEMES = ("film_archive", "rouge_cover", "city_pocket", "metro_edit")
 YANLING_HEADLINE_THEMES = ("coral_warm", "policy_digest", "signal_lab", "blueprint_log")
+
+
+def pick_random_account_theme(
+    account_name: str,
+    article_role: str = "main",
+    explicit_theme: str = "",
+    last_used_theme: str = "",
+    fallback_theme: str = "coral_warm",
+) -> tuple[str, str]:
+    """Select an editorial layout framework for an incoming/generated article.
+
+    - 潮潮星球 次条 (`sub`): locked to `metro_edit` (`CITY BRIEF` 极简地域简报版).
+    - 潮潮星球 头条 (`main`): true non-repeating CSPRNG random across `CHAO_HEADLINE_THEMES` (4 frameworks),
+      unless `explicit_theme` explicitly names one of the 4 frameworks (and is not 'random'/'auto').
+    - 研灵同学 (`main` or `sub`): true non-repeating CSPRNG random across `YANLING_HEADLINE_THEMES` (4 frameworks),
+      unless `explicit_theme` explicitly names one of the 4 frameworks (and is not 'random'/'auto').
+    """
+    acc = (account_name or "").strip()
+    role = "sub" if (article_role or "main").strip().lower() in ("sub", "secondary", "次条") else "main"
+    exp = (explicit_theme or "").strip()
+    last = (last_used_theme or "").strip()
+    want_random = exp.lower() in ("", "random", "auto", "rand", "随机")
+
+    if "潮潮" in acc:
+        if role == "sub":
+            return "metro_edit", "locked_regional_sub"
+        ring = CHAO_HEADLINE_THEMES
+        if not want_random and exp in ring:
+            return exp, "explicit"
+        pool = [t for t in ring if t != last] or list(ring)
+        return secrets.choice(pool), "random_no_repeat"
+
+    if "研灵" in acc:
+        ring = YANLING_HEADLINE_THEMES
+        if not want_random and exp in ring:
+            return exp, "explicit"
+        pool = [t for t in ring if t != last] or list(ring)
+        return secrets.choice(pool), "random_no_repeat"
+
+    if not want_random and exp in THEMES:
+        return exp, "explicit"
+    if want_random:
+        all_pool = list(CHAO_HEADLINE_THEMES) + list(YANLING_HEADLINE_THEMES)
+        pool = [t for t in all_pool if t != last] or all_pool
+        return secrets.choice(pool), "random_no_repeat"
+    return (fallback_theme if fallback_theme in THEMES else "coral_warm"), "fallback"
 
 THEMES: dict[str, dict[str, str]] = {
     # ---------------- 潮潮星球 · 娱乐头条 4 套独立架构 ----------------
@@ -1418,18 +1465,20 @@ def build_standalone_preview_page(
         f'<optgroup label="早报与其他备用版式">{other_opts}</optgroup>'
     )
 
-    # 1-click quick layout pill bar tailored to the active account (4 distinct headline architectures!)
+    # 1-click quick layout pill bar tailored to the active account (4 distinct headline architectures + 1-click random!)
     is_chao_acc = ("潮潮" in (account_name or "")) or (actual_key in CHAO_HEADLINE_THEMES and "研灵" not in (account_name or ""))
     pill_keys = CHAO_HEADLINE_THEMES if is_chao_acc else YANLING_HEADLINE_THEMES
+    pill_js_arr = json.dumps(list(pill_keys)) if "json" in globals() else "[" + ",".join(f"'{k}'" for k in pill_keys) + "]"
     quick_pills_html = ""
-    if not is_sub:
+    if not ("潮潮" in (account_name or "") and is_sub):
         pills = "".join(
             f'<button type="button" class="q-pill {"active" if k == actual_key else ""}" onclick="switchTheme(\'{k}\')">'
             f'{html.escape(THEMES[k].get("short", k))}</button>'
             for k in pill_keys
         )
-        suite_lbl = "潮潮头条 4 套架构：" if is_chao_acc else "研灵头条 4 套架构："
-        quick_pills_html = f'<div class="pill-bar"><span style="font-size:11px;color:#9CA3AF;margin-right:4px;">{suite_lbl}</span>{pills}</div>'
+        rand_btn = '<button type="button" class="q-pill" onclick="randomSwitchTheme()" title="在其余 3 款专属框架中随机抽一款">🎲 随机换款</button>'
+        suite_lbl = "潮潮头条 4 套架构：" if is_chao_acc else "研灵专属 4 套架构："
+        quick_pills_html = f'<div class="pill-bar"><span style="font-size:11px;color:#9CA3AF;margin-right:4px;">{suite_lbl}</span>{pills}{rand_btn}</div>'
 
     slot_meta = f'<span style="color:rgba(0,0,0,0.35);margin-left:10px;">{html.escape(schedule_slot)}</span>' if schedule_slot else ""
 
@@ -1484,12 +1533,24 @@ def build_standalone_preview_page(
   </article>
 
   <script>
+    const CURRENT_THEME = '{html.escape(actual_key)}';
+    const SUITE_KEYS = {pill_js_arr};
     function switchTheme(val) {{
       const u = new URL(window.location.href);
       if (u.pathname.includes('/api/drafts/')) {{
         u.searchParams.set('theme', val);
         window.location.href = u.toString();
+        return;
       }}
+      const m = u.pathname.match(/draft_(\\d+)_/);
+      if (m) {{
+        window.location.href = `/api/drafts/${{m[1]}}/preview?theme=${{encodeURIComponent(val)}}`;
+      }}
+    }}
+    function randomSwitchTheme() {{
+      const pool = SUITE_KEYS.filter(k => k !== CURRENT_THEME);
+      const next = pool[Math.floor(Math.random() * pool.length)] || SUITE_KEYS[0];
+      switchTheme(next);
     }}
     function copyForWeChat() {{
       const el = document.getElementById('wechatArticleBody');

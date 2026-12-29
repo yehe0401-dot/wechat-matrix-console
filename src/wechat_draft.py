@@ -33,7 +33,11 @@ from src.db import (
     update_draft_cover,
     update_draft_push_status,
 )
-from src.formatter import build_standalone_preview_page, markdown_to_wechat_html_with_stats
+from src.formatter import (
+    build_standalone_preview_page,
+    markdown_to_wechat_html_with_stats,
+    pick_random_account_theme,
+)
 from src.writer import cook_dish_for_window
 
 # ============================================================================
@@ -430,7 +434,18 @@ def cook_and_dispatch_order(
                 deep_polish=deep_polish,
                 benchmark_article=benchmark_article,
             )
-            theme_style = account.get("theme_color", "ocean_blue")
+            prev_mains = [
+                d for d in list_drafts(account_id=int(account["id"]))
+                if str(d.get("article_role") or "main") == "main"
+            ]
+            last_theme = str(prev_mains[0].get("theme_style") or "") if prev_mains else ""
+            theme_style, _ = pick_random_account_theme(
+                account_name=account["name"],
+                article_role="main",
+                explicit_theme="random",
+                last_used_theme=last_theme,
+                fallback_theme=str(account.get("theme_color") or "coral_warm"),
+            )
             html_content, fmt_stats = markdown_to_wechat_html_with_stats(
                 cooked["markdown"],
                 theme_key=theme_style,
@@ -539,8 +554,19 @@ def regenerate_draft(
         chef_note=chef_note or "重新生成版本，优化开头前三句并换一种表达节奏",
         use_deep_fetch=True,
     )
-    theme_style = account.get("theme_color") or existing.get("theme_style") or "ocean_blue"
-    html_content, fmt_stats = markdown_to_wechat_html_with_stats(cooked["markdown"], theme_key=theme_style, account_name=account["name"])
+    theme_style, _ = pick_random_account_theme(
+        account_name=account["name"],
+        article_role=str(existing.get("article_role") or "main"),
+        explicit_theme="random",
+        last_used_theme=str(existing.get("theme_style") or ""),
+        fallback_theme=str(account.get("theme_color") or "coral_warm"),
+    )
+    html_content, fmt_stats = markdown_to_wechat_html_with_stats(
+        cooked["markdown"],
+        theme_key=theme_style,
+        account_name=account["name"],
+        article_role=str(existing.get("article_role") or "main"),
+    )
     q_rep = dict(cooked.get("quality_report") or {})
     q_rep.update(fmt_stats)
 
@@ -655,8 +681,24 @@ def one_click_generate_for_account(account_id: int, push_to_draft_box: bool = Tr
                 chef_note=rule_note,
                 article_role=role,
             )
-            theme_style = account.get("theme_color") or "ocean_blue"
-            html_content, fmt_stats = markdown_to_wechat_html_with_stats(cooked["markdown"], theme_key=theme_style, account_name=account["name"])
+            prev_role = [
+                d for d in list_drafts(account_id=int(account["id"]))
+                if str(d.get("article_role") or "main") == role
+            ]
+            last_theme = str(prev_role[0].get("theme_style") or "") if prev_role else ""
+            theme_style, _ = pick_random_account_theme(
+                account_name=account["name"],
+                article_role=role,
+                explicit_theme="random",
+                last_used_theme=last_theme,
+                fallback_theme=str(account.get("theme_color") or "coral_warm"),
+            )
+            html_content, fmt_stats = markdown_to_wechat_html_with_stats(
+                cooked["markdown"],
+                theme_key=theme_style,
+                account_name=account["name"],
+                article_role=role,
+            )
             q_rep = dict(cooked.get("quality_report") or {})
             q_rep.update(fmt_stats)
             draft = create_draft({
