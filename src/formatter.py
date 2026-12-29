@@ -332,7 +332,10 @@ def _split_long_semicolon_paragraphs(markdown_text: str) -> str:
         buf = ""
         for idx, part in enumerate(parts):
             is_last = (idx == len(parts) - 1)
-            seg = part if (is_last and part.endswith(("。", "！", "？", "”", "」"))) else (part + ("；" if not is_last else ""))
+            if is_last:
+                seg = part if part.endswith(("。", "！", "？", "”", "」", "…")) else (part + "。")
+            else:
+                seg = part + "；"
             if not buf:
                 buf = seg
             elif len(buf) + len(seg) <= 58:
@@ -867,18 +870,19 @@ def build_standalone_preview_page(
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>{safe_title} - 微信实机排版预览</title>
 <style>
-  body {{ background:#ECECEC; margin:0; padding:0 0 56px; font-family:{SANS_STACK}; color:#191919; -webkit-font-smoothing:antialiased; }}
-  .studio-bar {{ position:sticky; top:0; z-index:20; background:#18191C; color:#F3F4F6; padding:10px 16px; box-shadow:0 2px 12px rgba(0,0,0,0.14); }}
+  html, body {{ max-width:100%; overflow-x:hidden; background:#ECECEC; margin:0; padding:0 0 56px; font-family:{SANS_STACK}; color:#191919; -webkit-font-smoothing:antialiased; }}
+  .studio-bar {{ position:sticky; top:0; z-index:20; background:#18191C; color:#F3F4F6; padding:10px 16px; box-shadow:0 2px 12px rgba(0,0,0,0.14); box-sizing:border-box; width:100%; }}
   .studio-inner {{ max-width:677px; margin:0 auto; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }}
-  .theme-select {{ background:#27292E; color:#F9FAFB; border:1px solid #3F424A; border-radius:6px; padding:6px 10px; font-size:12px; outline:none; cursor:pointer; max-width:260px; }}
+  .theme-select {{ background:#27292E; color:#F9FAFB; border:1px solid #3F424A; border-radius:6px; padding:6px 10px; font-size:12px; outline:none; cursor:pointer; max-width:240px; }}
   .copy-btn {{ border:none; background:#07C160; color:#ffffff; padding:7px 15px; border-radius:6px; font-size:12.5px; font-weight:600; cursor:pointer; }}
   .copy-btn:hover {{ background:#06AD56; }}
   .cover-drawer {{ max-width:677px; margin:8px auto 0; font-size:12px; color:#9CA3AF; }}
-  .cover-drawer summary {{ cursor:pointer; user-select:none; padding:2px 0; }}
+  .cover-drawer summary {{ cursor:pointer; user-select:none; padding:2px 0; white-space:normal; word-break:break-word; }}
   .cover-drawer-body {{ margin-top:8px; padding:10px 12px; background:#222429; border-radius:8px; }}
-  .wx-page {{ max-width:677px; margin:18px auto 0; background:#FFFFFF; padding:32px 24px 42px; box-sizing:border-box; box-shadow:0 1px 4px rgba(0,0,0,0.05); border-radius:4px; }}
+  .wx-page {{ width:100%; max-width:677px; margin:18px auto 0; background:#FFFFFF; padding:32px 24px 42px; box-sizing:border-box; box-shadow:0 1px 4px rgba(0,0,0,0.05); border-radius:4px; overflow-x:hidden; }}
+  .wx-page svg {{ max-width:100% !important; height:auto !important; }}
   @media (max-width: 520px) {{
-    .wx-page {{ margin:0 auto; border-radius:0; padding:24px 18px 36px; }}
+    .wx-page {{ margin:0 auto; border-radius:0; padding:24px 20px 38px; }}
   }}
 </style>
 </head>
