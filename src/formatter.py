@@ -581,7 +581,7 @@ def markdown_to_wechat_html_with_stats(
         )
 
     footer = (
-        f'<section style="margin-top:34px;padding-top:16px;border-top:1px solid #EFEFEF;text-align:left;">'
+        f'<section data-wx-footer="1" style="margin-top:34px;padding-top:16px;border-top:1px solid #EFEFEF;text-align:left;">'
         f'<section style="font-size:12px;color:#999999;letter-spacing:0.4px;">'
         f'<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:{highlight};'
         f'vertical-align:middle;margin-right:6px;"></span>'
@@ -677,18 +677,35 @@ def build_standalone_preview_page(
       <b>次条核对提醒：</b>所属账号固定动图（待补） · 阅读原文链接（待补）；确认后再存草稿或预约。
     </div>"""
 
-    comments_block = ""
+    # Keep ONLY 1 real-publish-styled ending interaction line inside #wechatArticleBody (no 4-card backend box)
+    first_comment = ""
     if author_comments:
-        items_li = "".join(
-            f'<div style="padding:9px 11px;background:#fff;border:1px solid rgba(15,23,42,0.06);border-radius:6px;margin-bottom:6px;font-size:12.5px;line-height:1.6;color:#374151;">'
-            f'<span style="color:#8c8c8c;font-weight:700;margin-right:6px;">互动 {i+1}：</span>{html.escape(str(c))}</div>'
-            for i, c in enumerate(author_comments[:4])
+        for c in author_comments:
+            txt = str(c or "").strip()
+            if txt:
+                first_comment = txt
+                break
+    if first_comment:
+        highlight = theme.get("highlight", "#FFE600")
+        bg_soft = theme.get("bg_soft", "#F7F8FA")
+        single_ending = (
+            f'<section style="margin-top:32px;padding:14px 16px;background:{bg_soft};'
+            f'border-left:3px solid {accent_color};border-radius:0 6px 6px 0;text-align:left;">'
+            f'<section style="font-size:12px;font-weight:700;color:#111111;margin-bottom:6px;letter-spacing:0.4px;">'
+            f'<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:{highlight};'
+            f'vertical-align:middle;margin-right:6px;"></span>今日话题 · {safe_acc}</section>'
+            f'<section style="font-size:14px;line-height:1.75;color:#333333;letter-spacing:0.3px;">'
+            f'{html.escape(first_comment)}</section></section>'
         )
-        comments_block = f"""
-    <div style="margin-top:24px;padding:14px;border-radius:10px;background:#f8f9fb;border:1px solid rgba(15,23,42,0.06);">
-      <div style="font-size:12px;font-weight:700;color:#262626;margin-bottom:8px;">配套 4 条作者互动评论（仅作者口吻）</div>
-      {items_li}
-    </div>"""
+        if 'data-wx-footer="1"' in preview_body_html:
+            preview_body_html = re.sub(
+                r'<section data-wx-footer="1"[\s\S]*?</section>\s*(?=</section>\s*$)',
+                single_ending,
+                preview_body_html,
+                count=1,
+            )
+        else:
+            preview_body_html = f"{preview_body_html}{single_ending}"
 
     slot_badge = f'<span style="color:#8c8c8c;margin-left:8px;">· {html.escape(schedule_slot)}</span>' if schedule_slot else ""
 
@@ -721,7 +738,6 @@ def build_standalone_preview_page(
     {digest_fallback}
     <div id="wechatArticleBody">{preview_body_html}</div>
     {sub_checklist}
-    {comments_block}
   </div>
   <script>
     function copyForWeChat() {{
