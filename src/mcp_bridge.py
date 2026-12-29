@@ -407,16 +407,14 @@ def render_draft_preview_live(draft_id: int) -> str:
     role = str(draft.get("article_role") or "main")
     cover_url = str(draft.get("cover_file") or "")
 
-    # Auto-repair legacy drafts whose markdown had bare `[http://...jpg]` or whose cached images were wiped on restart
+    # Always render fresh HTML from markdown so formatter v3.0 magazine upgrades apply to all existing drafts immediately
     md_fixed, cached_imgs = _cache_markdown_images(md_raw)
-    html_out = str(draft.get("html_content") or "")
-    if not html_out or re.search(r"\[https?://[^\]]+\.(?:jpg|jpeg|png|webp)", md_raw, re.I) or "<img" not in html_out and cached_imgs:
-        html_out, _ = markdown_to_wechat_html_with_stats(
-            md_fixed,
-            theme_key=theme_style,
-            account_name=acct_name,
-            aigc_disclosure=False,
-        )
+    html_out, _ = markdown_to_wechat_html_with_stats(
+        md_fixed,
+        theme_key=theme_style,
+        account_name=acct_name,
+        aigc_disclosure=False,
+    )
 
     # Ensure cover file exists on disk (re-crop from first real photo or regenerate if missing after Cloud Run restart)
     if cover_url.startswith("/previews/"):
