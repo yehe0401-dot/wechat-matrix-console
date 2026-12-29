@@ -24,9 +24,9 @@ from typing import Any
 
 import markdown as md_lib
 
-SERIF_STACK = '"Songti SC","Noto Serif CJK SC","STSong","Source Han Serif SC",Georgia,SimSun,serif'
-SANS_STACK = '-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Microsoft YaHei",sans-serif'
-MONO_STACK = '"SFMono-Regular",Menlo,Monaco,Consolas,"Liberation Mono",monospace'
+SERIF_STACK = "'Songti SC','Noto Serif CJK SC','STSong','Source Han Serif SC',Georgia,SimSun,serif"
+SANS_STACK = "-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Noto Sans CJK SC','Microsoft YaHei',sans-serif"
+MONO_STACK = "'SFMono-Regular',Menlo,Monaco,Consolas,'Liberation Mono',monospace"
 
 GENERIC_CAPTIONS = {
     "公开报道配图", "配图", "插图", "封面预览", "次条方封预览", "图片", "image", "photo", "新闻配图",
@@ -308,7 +308,7 @@ def fix_chinese_punctuation(markdown_text: str) -> tuple[str, int]:
 
 
 def _split_long_semicolon_paragraphs(markdown_text: str) -> str:
-    """Break dense 100+ char multi-semicolon walls into breathable 2-3 line mobile editorial paragraphs."""
+    """Break dense multi-semicolon walls into breathable 2-3 line mobile editorial paragraphs."""
     blocks = re.split(r"\n\s*\n", (markdown_text or "").strip())
     out_blocks: list[str] = []
     for blk in blocks:
@@ -316,13 +316,15 @@ def _split_long_semicolon_paragraphs(markdown_text: str) -> str:
         if (
             not s
             or s.startswith(("#", ">", "-", "*", "1.", "2.", "3.", "```", "!"))
-            or "\n" in s
-            or "；" not in s
-            or len(s) < 92
+            or re.match(r"^(?:[-*+]|\d+\.)\s", s)
         ):
             out_blocks.append(blk)
             continue
-        parts = [p.strip() for p in s.split("；") if p.strip()]
+        flat = re.sub(r"\s*\n\s*", "", s)
+        if "；" not in flat or len(flat) < 76:
+            out_blocks.append(blk)
+            continue
+        parts = [p.strip() for p in flat.split("；") if p.strip()]
         if len(parts) <= 1:
             out_blocks.append(blk)
             continue
@@ -333,7 +335,7 @@ def _split_long_semicolon_paragraphs(markdown_text: str) -> str:
             seg = part if (is_last and part.endswith(("。", "！", "？", "”", "」"))) else (part + ("；" if not is_last else ""))
             if not buf:
                 buf = seg
-            elif len(buf) + len(seg) <= 72:
+            elif len(buf) + len(seg) <= 58:
                 buf += seg
             else:
                 rebuilt.append(buf)
@@ -687,27 +689,29 @@ def markdown_to_wechat_html_with_stats(
         flags=re.DOTALL,
     )
 
-    # Numbered & bulleted lists styled as structured editorial items (WeMD Modern Editorial ol > li cards)
+    # Numbered & bulleted lists styled as clean zero-bullet editorial cards (no stray outer disc dot)
     raw_html = re.sub(
         r"<ul>",
-        '<ul style="margin:14px 0 24px 0;padding-left:20px;">',
+        '<ul style="margin:16px 0 26px 0;padding-left:0;list-style-type:none;">',
         raw_html,
     )
     raw_html = re.sub(
         r"<ol>",
-        '<ol style="margin:14px 0 24px 0;padding-left:20px;">',
+        '<ol style="margin:16px 0 26px 0;padding-left:0;list-style-type:none;">',
         raw_html,
     )
-    raw_html = re.sub(
-        r"<li>(.*?)</li>",
-        lambda m: (
-            f'<li style="margin:0 0 12px 0;padding:8px 12px;background:{bg_soft};border-left:2px solid {primary};'
+    li_counter = {"n": 0}
+
+    def _li_repl(m: re.Match[str]) -> str:
+        li_counter["n"] += 1
+        return (
+            f'<li style="margin:0 0 12px 0;padding:12px 14px;background:{bg_soft};border-left:3px solid {primary};'
+            f'border-radius:0 4px 4px 0;list-style-type:none;'
             f'font-family:{body_font};font-size:15px;line-height:1.82;color:{text_color};letter-spacing:0.3px;">'
             f"{m.group(1)}</li>"
-        ),
-        raw_html,
-        flags=re.DOTALL,
-    )
+        )
+
+    raw_html = re.sub(r"<li>(.*?)</li>", _li_repl, raw_html, flags=re.DOTALL)
     raw_html = re.sub(
         r"<hr\s*/?>",
         f'<section style="width:64px;height:4px;margin:38px auto;background:{primary};"></section>',
