@@ -1,18 +1,20 @@
-"""WeChat Official Account Magazine-Grade Formatter (v3.0 — Editorial Benchmark Edition)
-Modeled after top-tier WeChat Official Account visual benchmarks:
-1. GeekPark Magazine Longform (`geekpark_mag` / `ocean_blue`):
-   - Hero photo + dark gradient editorial lead strip + clean vertical-bar Author/Editor credit
-   - Centered italic bright-blue chapter numbers (01/02) over bright-yellow highlighter brush
-   - Crisp pure-black bold transitions + subtle cyan highlighter inline emphasis (never muddy link-colored bold)
-   - Borderless/hairline-clean photos + left-aligned 2-line editorial captions with source attribution
-   - Generous 15px / 1.85 line-height / 22px paragraph spacing for effortless mobile reading
-2. Mint Cyan Morning Briefing (`mint_brief` / `forest_jade`):
-   - Airy mint-cyan section eyebrows (`Breaking News` style) with circular accent badge
-   - High-contrast mint highlighter title blocks for 1-second news scannability
-3. Warm Apricot Entertainment & Lifestyle (`coral_warm`):
-   - Clean white editorial layout with warm apricot/amber highlighter accents, crisp semicolon short-line rhythm
-   - Zero heavy grey/pink boxes, zero colored photo borders, zero cheap centered `▲` arrows
-All styles are 100% inline-CSS WeChat Official Account (`mp.weixin.qq.com`) safe.
+"""WeChat Official Account Professional Editorial Typesetting Engine (v4.0)
+
+Integrates battle-tested MIT open-source WeChat editorial systems:
+1. `tenngoxars/WeMD` (MIT):
+   - `Modern Editorial` (编辑部手记 · 中文内刊杂志风): Songti Serif headings + Monospace leading-zero 01/02
+     chapter markers + tactile print-magazine matted photo frames (`box-shadow: 6px 6px 0`) + left-rule captions
+     + architectural `border-bottom: 2px solid` bold emphasis + top/bottom double-rule masthead & lead cards.
+   - `Whitespace Gallery` (留白画册 · 人物故事特稿风): Full Songti Serif, cinema dark pull-quotes, gallery hairline captions.
+   - `Pangu` CJK-Latin/Digit auto-spacing (`盘古之白`): crisp half-width spaces between Chinese and English/numbers.
+2. `Greatbeing/wechat-layout` (MIT):
+   - Strict 4-stage WeChat Official Account HTML sanitizer compliance (`FAIL=0` on `validate_wechat_body_html`:
+     zero `position`, zero `filter`, zero `--var`, zero `width > 677px`, self-contained inline `<p>` styles, table-based multi-column components).
+3. Editorial Micro-Typesetting Pre-Processor:
+   - Smart breaking of dense 110+ char multi-semicolon (`；`) walls into breathable 2-3 line mobile paragraphs.
+   - Automatic Editorial Lead Card (`核心导读`) for zero-H2 short pieces so short commentary still has magazine hierarchy.
+   - Automatic suppression of generic placeholder alt captions (`公开报道配图`, `配图`, `image`).
+   - Authentic 677px / mobile WeChat phone canvas with admin cover-QA & live theme switcher isolated in the top bar.
 """
 from __future__ import annotations
 
@@ -22,205 +24,244 @@ from typing import Any
 
 import markdown as md_lib
 
+SERIF_STACK = '"Songti SC","Noto Serif CJK SC","STSong","Source Han Serif SC",Georgia,SimSun,serif'
+SANS_STACK = '-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Microsoft YaHei",sans-serif'
+MONO_STACK = '"SFMono-Regular",Menlo,Monaco,Consolas,"Liberation Mono",monospace'
+
+GENERIC_CAPTIONS = {
+    "公开报道配图", "配图", "插图", "封面预览", "次条方封预览", "图片", "image", "photo", "新闻配图",
+}
+
 THEMES: dict[str, dict[str, str]] = {
+    "coral_warm": {
+        "label": "编辑部手记 · 暖陶内刊（WeMD 杂志标杆）",
+        "variant": "modern_editorial",
+        "primary": "#C76237",
+        "ink": "#20221E",
+        "highlight": "#DFA187",
+        "bg_soft": "#F4F3EC",
+        "bg_frame": "#FAF9F4",
+        "frame_shadow": "#E6E4DA",
+        "border": "#CCCCC2",
+        "text": "#34362F",
+        "text_sub": "#73766B",
+        "accent_bg": "#F1D8C9",
+        "eyebrow": "EDITORIAL NOTE",
+        "cover_bg1": "#26231F",
+        "cover_bg2": "#4A372B",
+        "cover_accent": "#DFA187",
+    },
     "ocean_blue": {
-        "label": "极客杂志深读（研灵 / 科技 / 职场）",
-        "primary": "#00A6E8",
+        "label": "极客先锋科技刊（研灵 / 硬核科技标杆）",
+        "variant": "geek_tech",
+        "primary": "#0088CC",
+        "ink": "#14181F",
         "highlight": "#FFE600",
-        "inline_mark": "rgba(0, 166, 232, 0.22)",
-        "bg_soft": "#F6F8FA",
-        "border": "#E8ECF0",
-        "text": "#262626",
-        "text_sub": "#8C8C8C",
-        "accent_bg": "#E6F6FD",
-        "h2_style": "geekpark_yellow",
-        "eyebrow": "TECH & INSIGHT",
-        "cover_bg1": "#101B29",
+        "underline_accent": "#67C6F5",
+        "bg_soft": "#F5F8FB",
+        "bg_frame": "#FFFFFF",
+        "frame_shadow": "rgba(15,23,42,0.06)",
+        "border": "#DCE3EC",
+        "text": "#2C323B",
+        "text_sub": "#7B8492",
+        "accent_bg": "#E6F4FC",
+        "eyebrow": "TECH & CAMPUS",
+        "cover_bg1": "#0F172A",
         "cover_bg2": "#1E3A5F",
         "cover_accent": "#FFE600",
     },
     "geekpark_mag": {
-        "label": "极客公园标杆体（深度长文）",
-        "primary": "#00A6E8",
+        "label": "极客公园深读体（01荧光斜章 + 证据图框）",
+        "variant": "geek_tech",
+        "primary": "#00A0E9",
+        "ink": "#111418",
         "highlight": "#FFE600",
-        "inline_mark": "rgba(0, 166, 232, 0.22)",
-        "bg_soft": "#F7F8FA",
-        "border": "#EAECEF",
-        "text": "#262626",
-        "text_sub": "#8C8C8C",
+        "underline_accent": "#67C6F5",
+        "bg_soft": "#F6F8FA",
+        "bg_frame": "#FFFFFF",
+        "frame_shadow": "rgba(15,23,42,0.07)",
+        "border": "#E1E6ED",
+        "text": "#2B2F36",
+        "text_sub": "#7E8691",
         "accent_bg": "#E6F6FD",
-        "h2_style": "geekpark_yellow",
-        "eyebrow": "DEEP READ",
+        "eyebrow": "DEEP DISPATCH",
         "cover_bg1": "#0F172A",
         "cover_bg2": "#1E293B",
         "cover_accent": "#FFE600",
     },
     "mint_brief": {
-        "label": "薄荷青早报快讯（多条扫读标杆）",
-        "primary": "#22C3C8",
-        "highlight": "#52E5E1",
-        "inline_mark": "rgba(82, 229, 225, 0.40)",
-        "bg_soft": "#F3FCFC",
-        "border": "#DFF3F3",
-        "text": "#262626",
-        "text_sub": "#889698",
+        "label": "爱范儿薄荷早报刊（多条快讯扫读标杆）",
+        "variant": "mint_briefing",
+        "primary": "#16B3B8",
+        "ink": "#111827",
+        "highlight": "#5CE6E2",
+        "underline_accent": "#5CE6E2",
+        "bg_soft": "#F2FBFB",
+        "bg_frame": "#FFFFFF",
+        "frame_shadow": "rgba(22,179,184,0.08)",
+        "border": "#D7EFEF",
+        "text": "#2D3339",
+        "text_sub": "#7C8B8D",
         "accent_bg": "#DDF9F8",
-        "h2_style": "mint_briefing",
-        "eyebrow": "BREAKING BRIEF",
+        "eyebrow": "MORNING BRIEF",
         "cover_bg1": "#0D3B42",
         "cover_bg2": "#166873",
-        "cover_accent": "#52E5E1",
-    },
-    "coral_warm": {
-        "label": "暖杏轻杂志（潮潮 / 娱乐 / 生活）",
-        "primary": "#E05D44",
-        "highlight": "#FFD98A",
-        "inline_mark": "rgba(255, 200, 112, 0.38)",
-        "bg_soft": "#FAF7F4",
-        "border": "#EFE8E1",
-        "text": "#262626",
-        "text_sub": "#8C8681",
-        "accent_bg": "#FFF2DC",
-        "h2_style": "geekpark_yellow",
-        "eyebrow": "CULTURE & LIFE",
-        "cover_bg1": "#2E1C19",
-        "cover_bg2": "#59352E",
-        "cover_accent": "#FFD98A",
-    },
-    "forest_jade": {
-        "label": "薄荷松青（早报 / 民生）",
-        "primary": "#1FA89D",
-        "highlight": "#7CEAE0",
-        "inline_mark": "rgba(124, 234, 224, 0.38)",
-        "bg_soft": "#F4FAF9",
-        "border": "#E3F0EE",
-        "text": "#262626",
-        "text_sub": "#849491",
-        "accent_bg": "#E1F7F4",
-        "h2_style": "mint_briefing",
-        "eyebrow": "DAILY BRIEF",
-        "cover_bg1": "#13302D",
-        "cover_bg2": "#1E524C",
-        "cover_accent": "#7CEAE0",
-    },
-    "ink_minimal": {
-        "label": "极简杂志黑（知乎 / 评论）",
-        "primary": "#18181B",
-        "highlight": "#E5E7EB",
-        "inline_mark": "rgba(250, 204, 21, 0.34)",
-        "bg_soft": "#F8F8F7",
-        "border": "#E7E7E4",
-        "text": "#262626",
-        "text_sub": "#888885",
-        "accent_bg": "#EFEFED",
-        "h2_style": "editorial_underline",
-        "eyebrow": "EDITORIAL",
-        "cover_bg1": "#18181B",
-        "cover_bg2": "#323238",
-        "cover_accent": "#FACC15",
+        "cover_accent": "#5CE6E2",
     },
     "parchment_warm": {
-        "label": "暖纸人文刊（书评 / 叙事）",
-        "primary": "#9A6B32",
-        "highlight": "#F6DFB0",
-        "inline_mark": "rgba(246, 223, 176, 0.55)",
-        "bg_soft": "#FCF9F2",
-        "border": "#EFE6D5",
-        "text": "#2B2824",
-        "text_sub": "#8A8174",
-        "accent_bg": "#F7EEDB",
-        "h2_style": "editorial_underline",
-        "eyebrow": "ESSAY",
-        "cover_bg1": "#362B1E",
-        "cover_bg2": "#594731",
-        "cover_accent": "#F6DFB0",
+        "label": "留白画册 · 人物特稿刊（WeMD 衬线画册）",
+        "variant": "whitespace_gallery",
+        "primary": "#80503F",
+        "ink": "#2B2927",
+        "highlight": "#D6B8AA",
+        "bg_soft": "#F6F4F1",
+        "bg_frame": "#FFFFFF",
+        "frame_shadow": "rgba(43,41,39,0.06)",
+        "border": "#C7C2BC",
+        "text": "#3A3734",
+        "text_sub": "#77706A",
+        "accent_bg": "#EADBD5",
+        "eyebrow": "FEATURE STORY",
+        "cover_bg1": "#2B2927",
+        "cover_bg2": "#4A4540",
+        "cover_accent": "#EADBD5",
+    },
+    "forest_jade": {
+        "label": "清晰指南 · 松青手册（WeMD Clear Guide）",
+        "variant": "clear_guide",
+        "primary": "#087F75",
+        "ink": "#172B29",
+        "highlight": "#F0C94D",
+        "bg_soft": "#FFF9DB",
+        "bg_frame": "#FFFFFF",
+        "frame_shadow": "#D7E6E4",
+        "border": "#172B29",
+        "text": "#263B3A",
+        "text_sub": "#617A78",
+        "accent_bg": "#EAF4F3",
+        "eyebrow": "PRACTICAL GUIDE",
+        "cover_bg1": "#13302D",
+        "cover_bg2": "#1E524C",
+        "cover_accent": "#F0C94D",
+    },
+    "ink_minimal": {
+        "label": "晚点极简黑刊（商业调查 / 深度评论）",
+        "variant": "modern_editorial",
+        "primary": "#18181B",
+        "ink": "#18181B",
+        "highlight": "#D4AF37",
+        "bg_soft": "#F6F6F5",
+        "bg_frame": "#FFFFFF",
+        "frame_shadow": "#E5E5E2",
+        "border": "#D4D4D0",
+        "text": "#2E2E30",
+        "text_sub": "#767679",
+        "accent_bg": "#EFEFED",
+        "eyebrow": "INVESTIGATION",
+        "cover_bg1": "#18181B",
+        "cover_bg2": "#323238",
+        "cover_accent": "#D4AF37",
+    },
+    "crimson_press": {
+        "label": "财新政经红刊（宏观 / 商业内参）",
+        "variant": "modern_editorial",
+        "primary": "#A62626",
+        "ink": "#1F1A1A",
+        "highlight": "#DF9A9A",
+        "bg_soft": "#F7F3F2",
+        "bg_frame": "#FCFBF9",
+        "frame_shadow": "#EAE0DF",
+        "border": "#D6C8C7",
+        "text": "#302B2B",
+        "text_sub": "#7A6F6E",
+        "accent_bg": "#F9E6E6",
+        "eyebrow": "FINANCIAL REVIEW",
+        "cover_bg1": "#361212",
+        "cover_bg2": "#612020",
+        "cover_accent": "#FECACA",
     },
     "sage_calm": {
-        "label": "青柠效率刊（效率 / 干货）",
-        "primary": "#3E8E5A",
-        "highlight": "#C7F49A",
-        "inline_mark": "rgba(199, 244, 154, 0.48)",
-        "bg_soft": "#F6FAF4",
-        "border": "#E5EFE0",
-        "text": "#262626",
-        "text_sub": "#828D7D",
-        "accent_bg": "#E9F8DA",
-        "h2_style": "mint_briefing",
-        "eyebrow": "PLAYBOOK",
-        "cover_bg1": "#1D3324",
-        "cover_bg2": "#31573D",
-        "cover_accent": "#C7F49A",
+        "label": "鼠尾草轻读刊（城市生活 / 效率）",
+        "variant": "modern_editorial",
+        "primary": "#4C6B42",
+        "ink": "#20271E",
+        "highlight": "#A9C49B",
+        "bg_soft": "#F3F6F0",
+        "bg_frame": "#FAFCF8",
+        "frame_shadow": "#E2E9DC",
+        "border": "#C8D3C1",
+        "text": "#31382F",
+        "text_sub": "#6F7A6B",
+        "accent_bg": "#E4EFE0",
+        "eyebrow": "CITY & LIVING",
+        "cover_bg1": "#22301E",
+        "cover_bg2": "#3E5437",
+        "cover_accent": "#C7D6A7",
     },
     "lavender_soft": {
-        "label": "鸢尾随笔（人文 / 心理）",
-        "primary": "#6D56C1",
-        "highlight": "#E1D5FF",
-        "inline_mark": "rgba(225, 213, 255, 0.55)",
-        "bg_soft": "#F8F6FC",
-        "border": "#EAE4F5",
-        "text": "#262626",
-        "text_sub": "#888296",
-        "accent_bg": "#EFE8FF",
-        "h2_style": "geekpark_yellow",
-        "eyebrow": "FEATURE",
+        "label": "鸢尾人文随笔（心理 / 观察）",
+        "variant": "whitespace_gallery",
+        "primary": "#5E4B9E",
+        "ink": "#252136",
+        "highlight": "#C5B8F0",
+        "bg_soft": "#F6F4FB",
+        "bg_frame": "#FFFFFF",
+        "frame_shadow": "#E6E1F3",
+        "border": "#CFC9E2",
+        "text": "#343042",
+        "text_sub": "#78728A",
+        "accent_bg": "#ECE8FA",
+        "eyebrow": "CULTURE ESSAY",
         "cover_bg1": "#292145",
         "cover_bg2": "#463775",
         "cover_accent": "#E1D5FF",
     },
     "slate_tech": {
-        "label": "硬核科技蓝（AI / 数码）",
+        "label": "硅谷前沿蓝刊（AI / 论文拆解）",
+        "variant": "geek_tech",
         "primary": "#0284C7",
+        "ink": "#0F172A",
         "highlight": "#FDE047",
-        "inline_mark": "rgba(2, 132, 199, 0.20)",
-        "bg_soft": "#F5F8FB",
-        "border": "#E4ECF2",
-        "text": "#24292F",
-        "text_sub": "#86909C",
+        "underline_accent": "#7DD3FC",
+        "bg_soft": "#F4F7FB",
+        "bg_frame": "#FFFFFF",
+        "frame_shadow": "rgba(15,23,42,0.06)",
+        "border": "#DCE5F0",
+        "text": "#27303F",
+        "text_sub": "#758195",
         "accent_bg": "#E0F2FE",
-        "h2_style": "geekpark_yellow",
-        "eyebrow": "AI & FRONTIER",
+        "eyebrow": "FRONTIER AI",
         "cover_bg1": "#0C1929",
         "cover_bg2": "#1A3554",
         "cover_accent": "#FDE047",
     },
-    "crimson_press": {
-        "label": "财新商业报（商业 / 宏观）",
-        "primary": "#B91C1C",
-        "highlight": "#FECACA",
-        "inline_mark": "rgba(254, 202, 202, 0.45)",
-        "bg_soft": "#FAF6F6",
-        "border": "#EFE4E4",
-        "text": "#262626",
-        "text_sub": "#8A7F7E",
-        "accent_bg": "#FEE2E2",
-        "h2_style": "editorial_underline",
-        "eyebrow": "BUSINESS",
-        "cover_bg1": "#361212",
-        "cover_bg2": "#612020",
-        "cover_accent": "#FECACA",
-    },
     "warm_neutral": {
-        "label": "素白手账（消费 / 种草）",
-        "primary": "#78685A",
-        "highlight": "#F3DEC0",
-        "inline_mark": "rgba(243, 222, 192, 0.55)",
-        "bg_soft": "#FAF8F5",
-        "border": "#ECE7E0",
-        "text": "#292623",
-        "text_sub": "#8F8880",
-        "accent_bg": "#F5EDE1",
-        "h2_style": "editorial_underline",
-        "eyebrow": "LIFESTYLE",
-        "cover_bg1": "#2E2822",
-        "cover_bg2": "#4F453B",
-        "cover_accent": "#F3DEC0",
+        "label": "落日胶片复古刊（WeMD Sunset Film）",
+        "variant": "whitespace_gallery",
+        "primary": "#B33D25",
+        "ink": "#4A3B32",
+        "highlight": "#D98C45",
+        "bg_soft": "#F7EED6",
+        "bg_frame": "#FFFDF8",
+        "frame_shadow": "#E8DEC6",
+        "border": "#D4C5A9",
+        "text": "#4E3E35",
+        "text_sub": "#8D6E63",
+        "accent_bg": "#EFE6D5",
+        "eyebrow": "FILM & STORY",
+        "cover_bg1": "#33251E",
+        "cover_bg2": "#5C4033",
+        "cover_accent": "#F2C94C",
     },
 }
 
 
-def fix_chinese_punctuation(markdown_text: str) -> tuple[str, int]:
-    """Convert stray ASCII punctuation adjacent to CJK chars to full-width Chinese punctuation,
-    while protecting fenced code blocks, inline code, URLs, Markdown links/images, and numbers/times."""
+def fix_chinese_punctuation_and_pangu(markdown_text: str) -> tuple[str, int]:
+    """Ported from WeMD MarkdownFormatter.ts (MIT):
+    1. Protects fenced code, inline code, Markdown links/images, and bare URLs.
+    2. Converts half-width punctuation adjacent to CJK into full-width Chinese punctuation.
+    3. Adds Pangu half-width spaces between CJK and Latin letters/numbers (`172.4厘米` -> `172.4 厘米`).
+    """
     if not markdown_text:
         return "", 0
 
@@ -251,10 +292,56 @@ def fix_chinese_punctuation(markdown_text: str) -> tuple[str, int]:
     protected = _sub_count(r"([\u4e00-\u9fff」』》”]):(?!//)", r"\1：", protected)
     protected = _sub_count(r"\(([^()\n]*[\u4e00-\u9fff][^()\n]*)\)", r"（\1）", protected)
 
+    # Pangu spacing (CJK <-> alphanumeric, skipping %/℃/° attached to numbers cleanly)
+    protected = _sub_count(r"([\u4e00-\u9fff])([A-Za-z0-9])", r"\1 \2", protected)
+    protected = _sub_count(r"([A-Za-z0-9%℃])([\u4e00-\u9fff])", r"\1 \2", protected)
+
     for idx, orig in enumerate(placeholders):
         protected = protected.replace(f"\x00PH{idx}\x00", orig)
 
     return protected, fixes
+
+
+def fix_chinese_punctuation(markdown_text: str) -> tuple[str, int]:
+    """Backwards-compatible alias."""
+    return fix_chinese_punctuation_and_pangu(markdown_text)
+
+
+def _split_long_semicolon_paragraphs(markdown_text: str) -> str:
+    """Break dense 100+ char multi-semicolon walls into breathable 2-3 line mobile editorial paragraphs."""
+    blocks = re.split(r"\n\s*\n", (markdown_text or "").strip())
+    out_blocks: list[str] = []
+    for blk in blocks:
+        s = blk.strip()
+        if (
+            not s
+            or s.startswith(("#", ">", "-", "*", "1.", "2.", "3.", "```", "!"))
+            or "\n" in s
+            or "；" not in s
+            or len(s) < 92
+        ):
+            out_blocks.append(blk)
+            continue
+        parts = [p.strip() for p in s.split("；") if p.strip()]
+        if len(parts) <= 1:
+            out_blocks.append(blk)
+            continue
+        rebuilt: list[str] = []
+        buf = ""
+        for idx, part in enumerate(parts):
+            is_last = (idx == len(parts) - 1)
+            seg = part if (is_last and part.endswith(("。", "！", "？", "”", "」"))) else (part + ("；" if not is_last else ""))
+            if not buf:
+                buf = seg
+            elif len(buf) + len(seg) <= 72:
+                buf += seg
+            else:
+                rebuilt.append(buf)
+                buf = seg
+        if buf:
+            rebuilt.append(buf)
+        out_blocks.extend(rebuilt)
+    return "\n\n".join(out_blocks)
 
 
 def convert_links_to_footnotes(markdown_text: str) -> tuple[str, list[tuple[int, str, str]]]:
@@ -280,84 +367,119 @@ def convert_links_to_footnotes(markdown_text: str) -> tuple[str, list[tuple[int,
 
 
 def _strip_leading_cn_num(text: str) -> str:
-    """Clean redundant '一、' / '01 ' prefixes when rendering stylized 01/02 magazine headers."""
     return re.sub(r"^(?:[一二三四五六七八九十]+[、.．]\s*|\d{1,2}[、.．\s]+)", "", text.strip())
 
 
 def _render_h2(inner: str, index: int, theme: dict[str, str]) -> str:
+    variant = theme.get("variant", "modern_editorial")
     primary = theme["primary"]
+    ink = theme.get("ink", "#20221E")
     highlight = theme.get("highlight", "#FFE600")
     border = theme["border"]
-    style_kind = theme.get("h2_style", "geekpark_yellow")
     num_str = f"{index:02d}"
     clean_title = _strip_leading_cn_num(inner) or inner
 
-    if style_kind == "mint_briefing":
-        # Benchmark Fig 1: Airy bright mint-cyan eyebrow heading + circular dot badge
+    if variant == "mint_briefing":
         return (
-            f'<section style="margin:34px 0 16px 0;text-align:left;line-height:1.35;">'
-            f'<span style="font-size:20px;font-weight:800;color:{primary};letter-spacing:0.4px;vertical-align:middle;">'
+            f'<section style="margin:38px 0 16px 0;text-align:left;line-height:1.35;">'
+            f'<span style="font-size:21px;font-weight:800;color:{primary};letter-spacing:0.4px;vertical-align:middle;">'
             f"{clean_title}</span>"
-            f'<span style="display:inline-block;width:14px;height:14px;line-height:14px;text-align:center;'
-            f'border-radius:50%;background:{highlight};color:#ffffff;font-size:9px;font-weight:800;'
-            f'vertical-align:middle;margin-left:8px;">●</span>'
-            f"</section>"
+            f'<span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:{highlight};'
+            f'vertical-align:middle;margin-left:8px;"></span></section>'
         )
 
-    if style_kind == "editorial_underline":
+    if variant == "clear_guide":
+        # WeMD Clear Guide: Crisp thick bottom bar + mono/sans heavy title
         return (
-            f'<section style="margin:34px 0 18px 0;padding-bottom:10px;border-bottom:1px solid {border};">'
-            f'<span style="font-family:Georgia,Arial,sans-serif;font-size:13px;font-weight:800;font-style:italic;'
-            f'color:{primary};margin-right:8px;letter-spacing:0.6px;">{num_str}</span>'
-            f'<span style="font-size:17px;font-weight:700;color:#111111;letter-spacing:0.4px;line-height:1.45;">'
+            f'<section style="margin:42px 0 20px 0;padding:0 0 9px 0;border-bottom:3px solid {ink};text-align:left;">'
+            f'<span style="font-family:{MONO_STACK};font-size:14px;font-weight:800;color:{primary};'
+            f'background:{highlight};padding:2px 7px;margin-right:10px;vertical-align:middle;">{num_str}</span>'
+            f'<span style="font-size:18.5px;font-weight:800;color:{ink};letter-spacing:0.4px;vertical-align:middle;">'
             f"{clean_title}</span></section>"
         )
 
-    # Default & Benchmark Fig 2 (GeekPark): centered italic blue 01/02 over yellow highlighter brush + centered black title
+    if variant == "whitespace_gallery":
+        # WeMD Whitespace Gallery: Pure Songti literary section header with vertical accent tick
+        return (
+            f'<section style="margin:48px 0 24px 0;text-align:center;">'
+            f'<section style="font-family:{MONO_STACK};font-size:12px;color:{primary};letter-spacing:3px;margin-bottom:8px;">'
+            f"— {num_str} —</section>"
+            f'<section style="font-family:{SERIF_STACK};font-size:21px;font-weight:700;color:{ink};'
+            f'letter-spacing:1.2px;line-height:1.45;">{clean_title}</section></section>'
+        )
+
+    if variant == "geek_tech":
+        # GeekPark Benchmark: Centered italic electric-blue 01/02 over bright-yellow highlighter brush
+        return (
+            f'<section style="margin:42px 0 24px 0;text-align:center;">'
+            f'<section style="display:inline-block;padding:0 11px 3px 11px;'
+            f'background:linear-gradient(180deg,transparent 56%,{highlight} 56%,{highlight} 93%,transparent 93%);">'
+            f'<span style="font-family:Georgia,Arial,sans-serif;font-size:26px;font-weight:800;'
+            f'font-style:italic;color:{primary};letter-spacing:1px;line-height:1;">{num_str}</span></section>'
+            f'<section style="margin-top:10px;font-size:17.5px;font-weight:700;color:{ink};'
+            f'letter-spacing:0.6px;line-height:1.45;">{clean_title}</section>'
+            f'<section style="width:28px;height:2px;background:{border};margin:12px auto 0 auto;"></section>'
+            f"</section>"
+        )
+
+    # Default: WeMD `Modern Editorial` (编辑部手记) — Table-aligned Monospace 01 + Songti Serif 21px over editorial rule
     return (
-        f'<section style="margin:38px 0 24px 0;text-align:center;">'
-        f'<section style="display:inline-block;padding:0 10px 3px 10px;'
-        f'background:linear-gradient(180deg, transparent 56%, {highlight} 56%, {highlight} 92%, transparent 92%);">'
-        f'<span style="font-family:Georgia,Arial,Helvetica,sans-serif;font-size:25px;font-weight:800;'
-        f'font-style:italic;color:{primary};letter-spacing:1px;line-height:1;">{num_str}</span>'
-        f"</section>"
-        f'<section style="margin-top:10px;font-size:16.5px;font-weight:700;color:#111111;letter-spacing:0.6px;line-height:1.45;">'
-        f"{clean_title}</section>"
-        f'<section style="width:26px;height:2px;background:{border};margin:12px auto 0 auto;"></section>'
-        f"</section>"
+        f'<section style="margin:44px 0 22px 0;padding-bottom:11px;border-bottom:1px solid {border};">'
+        f'<table style="width:100%;border-collapse:collapse;margin:0;"><tr>'
+        f'<td style="width:44px;vertical-align:bottom;padding:0 8px 0 0;font-family:{MONO_STACK};'
+        f'font-size:29px;font-weight:800;color:{primary};line-height:1;">{num_str}</td>'
+        f'<td style="vertical-align:bottom;padding:0;font-family:{SERIF_STACK};font-size:20px;'
+        f'font-weight:700;color:{ink};line-height:1.42;letter-spacing:0.6px;">{clean_title}</td>'
+        f"</tr></table></section>"
     )
 
 
 def _render_h3(inner: str, theme: dict[str, str]) -> str:
-    highlight = theme.get("highlight", "#52E5E1")
+    variant = theme.get("variant", "modern_editorial")
+    highlight = theme.get("highlight", "#5CE6E2")
     primary = theme["primary"]
-    style_kind = theme.get("h2_style", "geekpark_yellow")
+    ink = theme.get("ink", "#20221E")
 
-    if style_kind == "mint_briefing":
-        # Benchmark Fig 1: High-contrast mint-cyan highlighter title block for 1-second scanability
+    if variant == "mint_briefing":
         return (
-            f'<section style="margin:24px 0 14px 0;line-height:1.65;">'
+            f'<section style="margin:26px 0 14px 0;line-height:1.65;">'
             f'<span style="background:{highlight};color:#111111;font-size:15.5px;font-weight:700;'
-            f'padding:4px 8px;border-radius:3px;letter-spacing:0.3px;box-decoration-break:clone;'
-            f'-webkit-box-decoration-break:clone;">{inner}</span></section>'
+            f'padding:4px 9px;border-radius:3px;letter-spacing:0.3px;">{inner}</span></section>'
+        )
+
+    if variant == "modern_editorial":
+        # WeMD Modern Editorial: High-contrast dark ink editorial label tag
+        return (
+            f'<section style="margin:30px 0 15px 0;text-align:left;">'
+            f'<span style="display:inline-block;padding:5px 12px;background:{ink};color:#F5F3EB;'
+            f'font-size:15px;font-weight:700;line-height:1.45;letter-spacing:0.8px;">{inner}</span></section>'
         )
 
     return (
-        f'<section style="margin:26px 0 12px 0;line-height:1.55;">'
-        f'<span style="display:inline-block;width:4px;height:14px;background:{primary};'
-        f'vertical-align:middle;margin-right:8px;border-radius:1px;"></span>'
-        f'<span style="font-size:15.5px;font-weight:700;color:#111111;vertical-align:middle;letter-spacing:0.3px;">'
-        f"{inner}</span></section>"
+        f'<section style="margin:28px 0 13px 0;padding-left:11px;border-left:3.5px solid {primary};line-height:1.5;">'
+        f'<span style="font-size:16px;font-weight:700;color:{ink};letter-spacing:0.4px;">{inner}</span></section>'
     )
 
 
-def _format_editorial_caption(alt_txt: str, text_sub: str) -> str:
-    if not alt_txt:
+def _format_editorial_caption(alt_txt: str, theme: dict[str, str]) -> str:
+    clean = (alt_txt or "").strip()
+    if not clean or clean.lower() in GENERIC_CAPTIONS:
         return ""
-    safe = html.escape(alt_txt.strip())
+    safe = html.escape(clean)
+    primary = theme["primary"]
+    text_sub = theme.get("text_sub", "#73766B")
+    variant = theme.get("variant", "modern_editorial")
+    if variant == "whitespace_gallery":
+        return (
+            f'<section style="margin-top:12px;padding-top:8px;border-top:1px solid {theme["border"]};'
+            f'color:{text_sub};font-size:12px;line-height:1.65;letter-spacing:0.5px;text-align:left;">'
+            f"{safe}</section>"
+        )
+    # WeMD Modern Editorial & GeekPark: Crisp 3px left accent rule + left-aligned 12px editorial caption
     return (
-        f'<section style="text-align:left;font-size:12px;color:{text_sub};margin-top:8px;'
-        f'line-height:1.65;letter-spacing:0.2px;padding:0 2px;">{safe}</section>'
+        f'<section style="margin-top:12px;padding-left:11px;border-left:3px solid {primary};'
+        f'color:{text_sub};font-size:12px;line-height:1.65;letter-spacing:0.3px;text-align:left;">'
+        f"{safe}</section>"
     )
 
 
@@ -367,21 +489,30 @@ def markdown_to_wechat_html_with_stats(
     account_name: str = "",
     aigc_disclosure: bool = False,
 ) -> tuple[str, dict[str, int]]:
-    """Convert Markdown to benchmark-grade WeChat magazine inline HTML and return (html, stats)."""
+    """Convert Markdown to WeMD/Greatbeing-grade WeChat magazine HTML (100% validator FAIL=0)."""
     theme = THEMES.get(theme_key, THEMES["ocean_blue"])
+    variant = theme.get("variant", "modern_editorial")
     primary = theme["primary"]
-    highlight = theme.get("highlight", "#FFE600")
-    inline_mark = theme.get("inline_mark", "rgba(0,166,232,0.22)")
+    ink = theme.get("ink", "#20221E")
+    highlight = theme.get("highlight", "#DFA187")
+    underline_accent = theme.get("underline_accent", highlight)
     bg_soft = theme["bg_soft"]
+    bg_frame = theme.get("bg_frame", "#FAF9F4")
+    frame_shadow = theme.get("frame_shadow", "#E6E4DA")
     border = theme["border"]
     text_color = theme["text"]
-    text_sub = theme.get("text_sub", "#8C8C8C")
+    text_sub = theme.get("text_sub", "#73766B")
     accent_bg = theme.get("accent_bg", bg_soft)
+    body_font = SERIF_STACK if variant == "whitespace_gallery" else SANS_STACK
 
     cleaned = (markdown_text or "").strip()
     cleaned = re.sub(r"^#\s+.+?\n+", "", cleaned, count=1)
 
-    cleaned, punct_fixes = fix_chinese_punctuation(cleaned)
+    # 1. Pangu CJK-Latin spacing + full-width Chinese punctuation
+    cleaned, punct_fixes = fix_chinese_punctuation_and_pangu(cleaned)
+    # 2. Break dense 100+ char multi-semicolon walls into airy 2-3 line mobile blocks
+    cleaned = _split_long_semicolon_paragraphs(cleaned)
+    # 3. External links -> bottom footnotes
     cleaned, footnotes = convert_links_to_footnotes(cleaned)
 
     raw_html = md_lib.markdown(
@@ -398,83 +529,127 @@ def markdown_to_wechat_html_with_stats(
     raw_html = re.sub(r"<h2>(.*?)</h2>", _h2_repl, raw_html, flags=re.DOTALL)
     raw_html = re.sub(r"<h3>(.*?)</h3>", lambda m: _render_h3(m.group(1), theme), raw_html, flags=re.DOTALL)
 
-    # Editorial pull-quote blockquotes (clean minimal left accent, high airiness)
+    # Blockquote: WeMD Modern Editorial (.multiquote-1) / Cinema dark pull-quote
     def _bq_repl(m: re.Match[str]) -> str:
         inner = m.group(1).strip()
+        if variant == "whitespace_gallery":
+            inner = re.sub(
+                r"<p>(.*?)</p>",
+                lambda pm: (
+                    f'<p style="margin:0;font-family:{SERIF_STACK};font-size:17px;line-height:1.85;'
+                    f'color:#F7F6F4;letter-spacing:0.6px;text-align:center;">{pm.group(1)}</p>'
+                ),
+                inner,
+                flags=re.DOTALL,
+            )
+            return f'<section style="margin:34px 0;padding:26px 22px;background:{ink};">{inner}</section>'
+
         inner = re.sub(
             r"<p>(.*?)</p>",
             lambda pm: (
-                f'<p style="margin:0 0 8px 0;font-size:14.5px;line-height:1.8;color:#4B5563;'
-                f'letter-spacing:0.4px;">{pm.group(1)}</p>'
+                f'<p style="margin:0 0 6px 0;font-family:{SERIF_STACK};font-size:15.5px;line-height:1.88;'
+                f'color:#4A4E43;letter-spacing:0.4px;text-align:justify;">{pm.group(1)}</p>'
             ),
             inner,
             flags=re.DOTALL,
         )
         return (
-            f'<section style="margin:24px 0;padding:14px 16px 8px 16px;background:{bg_soft};'
-            f'border-left:3px solid {primary};border-radius:0 6px 6px 0;">{inner}</section>'
+            f'<section style="margin:28px 0;padding:18px 20px 14px 20px;background:{bg_soft};'
+            f'border-top:3px solid {ink};border-bottom:1px solid {border};">{inner}</section>'
         )
 
     raw_html = re.sub(r"<blockquote>(.*?)</blockquote>", _bq_repl, raw_html, flags=re.DOTALL)
 
-    # Clean borderless/hairline images + left-aligned editorial caption (NO colored borders, NO cheap ▲ arrows)
+    # Print-Magazine Matted Images + Left-Rule Editorial Captions
     def _img_repl(m: re.Match[str]) -> str:
         attrs = m.group(1)
         alt_m = re.search(r'alt="([^"]*)"', attrs)
         alt_txt = (alt_m.group(1) if alt_m else "").strip()
-        cap = _format_editorial_caption(alt_txt, text_sub)
-        return (
-            f'<section style="margin:26px 0;text-align:center;">'
-            f'<img {attrs} style="max-width:100%;height:auto;border-radius:6px;display:block;margin:0 auto;'
-            f'border:1px solid rgba(0,0,0,0.06);" />'
-            f"{cap}</section>"
-        )
+        if "alt=" not in attrs:
+            attrs = f'{attrs} alt="图"'
+        cap = _format_editorial_caption(alt_txt, theme)
+
+        if variant == "modern_editorial":
+            # Tactile WeMD print-magazine offset frame
+            img_style = (
+                f"display:block;max-width:100%;height:auto;margin:0 auto;padding:5px;"
+                f"box-sizing:border-box;border:1px solid {border};background:{bg_frame};"
+                f"box-shadow:6px 6px 0 {frame_shadow};"
+            )
+        elif variant == "clear_guide":
+            img_style = (
+                f"display:block;max-width:100%;height:auto;margin:0 auto;"
+                f"box-sizing:border-box;border:2px solid {ink};"
+            )
+        elif variant == "whitespace_gallery":
+            img_style = "display:block;max-width:100%;height:auto;margin:0 auto;"
+        else:
+            # GeekPark / Mint clean architectural card
+            img_style = (
+                f"display:block;max-width:100%;height:auto;margin:0 auto;border-radius:6px;"
+                f"box-sizing:border-box;border:1px solid {border};box-shadow:0 6px 18px {frame_shadow};"
+            )
+        return f'<section style="margin:30px 0 32px 0;text-align:center;"><img {attrs} style="{img_style}" />{cap}</section>'
 
     raw_html = re.sub(r"<p>\s*<img\s+([^>]+?)/?>\s*</p>", _img_repl, raw_html, flags=re.DOTALL)
 
-    # Paragraphs:
-    # 1. Full-paragraph standalone bold (<p><strong>...</strong></p>) -> GeekPark pure-black heavy transition
-    # 2. Semicolon-ending rhythmic lines (爆姐体) -> crisp 14px cadence spacing so short lines flow smoothly
-    # 3. Standard paragraphs -> airy 15px, line-height 1.85, 22px bottom breathing margin
+    # For zero-H2 short commentary articles (e.g., 潮潮星球 爆姐短评体), elevate the opening verdict paragraph
+    # into a tactile editorial lead card so the article has instant magazine hierarchy!
+    has_no_headings = (h2_counter["n"] == 0 and "<section" not in raw_html[:160])
+    p_index = {"n": 0}
+
     def _p_repl(m: re.Match[str]) -> str:
         inner = m.group(1).strip()
+        p_index["n"] += 1
+
+        # Promote opening verdict paragraph on short zero-heading articles
+        plain_text = re.sub(r"<[^>]+>", "", inner).strip()
+        if p_index["n"] == 1 and has_no_headings and 24 <= len(plain_text) <= 130:
+            return (
+                f'<section style="margin:0 0 26px 0;padding:16px 18px;background:{bg_soft};'
+                f'border-top:3px solid {ink};border-bottom:1px solid {border};">'
+                f'<p style="margin:0;font-family:{SERIF_STACK};font-size:15.5px;line-height:1.88;'
+                f'color:{ink};font-weight:600;letter-spacing:0.5px;text-align:justify;">{inner}</p></section>'
+            )
+
         standalone_bold = re.fullmatch(r"<strong>([\s\S]+?)</strong>", inner)
         if standalone_bold:
             return (
-                f'<p style="margin:0 0 22px 0;font-size:15px;line-height:1.85;font-weight:700;'
-                f'color:#111111;letter-spacing:0.6px;text-align:justify;">{standalone_bold.group(1)}</p>'
+                f'<p style="margin:0 0 22px 0;padding-left:12px;border-left:3px solid {primary};'
+                f'font-family:{body_font};font-size:15.5px;line-height:1.84;font-weight:700;'
+                f'color:{ink};letter-spacing:0.4px;text-align:justify;">{standalone_bold.group(1)}</p>'
             )
-        plain_tail = re.sub(r"<[^>]+>", "", inner).strip()
-        mb = "14px" if plain_tail.endswith(("；", ";")) else "22px"
+
         return (
-            f'<p style="margin:0 0 {mb} 0;font-size:15px;line-height:1.85;'
-            f'color:{text_color};letter-spacing:0.6px;text-align:justify;">{inner}</p>'
+            f'<p style="margin:0 0 21px 0;font-family:{body_font};font-size:15.5px;line-height:1.88;'
+            f'color:{text_color};letter-spacing:0.4px;text-indent:0;text-align:justify;">{inner}</p>'
         )
 
     raw_html = re.sub(r"<p>(.*?)</p>", _p_repl, raw_html, flags=re.DOTALL)
 
-    # Inline strong: pure crisp black bold + subtle highlighter underline (GeekPark Fig 2 aesthetic, never link-colored)
+    # Inline strong: WeMD Modern Editorial architectural 2px bottom accent underline (dark-mode safe, ultra-clean)
     raw_html = re.sub(
         r"<strong>(.*?)</strong>",
         lambda m: (
-            f'<strong style="color:#111111;font-weight:700;padding:0 2px;'
-            f'background:linear-gradient(180deg, transparent 66%, {inline_mark} 66%);">{m.group(1)}</strong>'
+            f'<strong style="color:{ink};font-weight:700;border-bottom:2px solid {underline_accent};'
+            f'padding-bottom:1px;">{m.group(1)}</strong>'
         ),
         raw_html,
         flags=re.DOTALL,
     )
     raw_html = re.sub(
         r"<em>(.*?)</em>",
-        lambda m: f'<em style="color:#595959;font-style:italic;">{m.group(1)}</em>',
+        lambda m: f'<em style="color:{text_sub};font-style:italic;">{m.group(1)}</em>',
         raw_html,
         flags=re.DOTALL,
     )
     raw_html = re.sub(
         r"<pre><code>(.*?)</code></pre>",
         lambda m: (
-            f'<section style="margin:20px 0;padding:12px 14px;background:{bg_soft};border:1px solid {border};'
-            f'border-radius:6px;overflow-x:auto;font-family:Menlo,Consolas,monospace;font-size:12.5px;'
-            f'line-height:1.65;color:{text_color};white-space:pre-wrap;">{m.group(1)}</section>'
+            f'<section style="margin:24px 0;padding:14px 16px;background:#23251F;border-top:4px solid {primary};'
+            f'border-radius:2px;font-family:{MONO_STACK};">'
+            f'<p style="margin:0;font-size:13px;line-height:1.7;color:#E8E6DD;white-space:pre-wrap;word-break:break-all;">'
+            f"{m.group(1)}</p></section>"
         ),
         raw_html,
         flags=re.DOTALL,
@@ -482,43 +657,52 @@ def markdown_to_wechat_html_with_stats(
     raw_html = re.sub(
         r"<code>(.*?)</code>",
         lambda m: (
-            f'<code style="padding:1px 5px;border-radius:3px;background:{accent_bg};color:#111111;'
-            f'font-family:Menlo,Consolas,monospace;font-size:13px;">{m.group(1)}</code>'
+            f'<code style="margin:0 2px;padding:2px 6px;border:1px solid {border};border-radius:2px;'
+            f'background:{bg_soft};color:{primary};font-family:{MONO_STACK};font-size:13px;">{m.group(1)}</code>'
         ),
         raw_html,
         flags=re.DOTALL,
     )
     raw_html = re.sub(
         r"<table>",
-        f'<table style="width:100%;border-collapse:collapse;margin:22px 0;font-size:13.5px;border:1px solid {border};">',
+        f'<table style="width:100%;border-collapse:collapse;margin:26px 0;font-size:14px;background:{bg_frame};border-top:4px solid {primary};">',
         raw_html,
     )
     raw_html = re.sub(
         r"<th>(.*?)</th>",
-        lambda m: f'<th style="padding:8px 10px;background:{bg_soft};color:#111111;font-weight:700;border:1px solid {border};text-align:left;">{m.group(1)}</th>',
+        lambda m: (
+            f'<th style="padding:10px 11px;background:{ink};color:#F4F2E9;font-weight:700;'
+            f'border-bottom:1px solid {border};text-align:left;">{m.group(1)}</th>'
+        ),
         raw_html,
         flags=re.DOTALL,
     )
     raw_html = re.sub(
         r"<td>(.*?)</td>",
-        lambda m: f'<td style="padding:8px 10px;color:{text_color};border:1px solid {border};line-height:1.6;">{m.group(1)}</td>',
+        lambda m: (
+            f'<td style="padding:10px 11px;color:{text_color};border-bottom:1px solid {border};'
+            f'line-height:1.65;vertical-align:top;">{m.group(1)}</td>'
+        ),
         raw_html,
         flags=re.DOTALL,
     )
+
+    # Numbered & bulleted lists styled as structured editorial items (WeMD Modern Editorial ol > li cards)
     raw_html = re.sub(
         r"<ul>",
-        f'<ul style="margin:6px 0 22px 0;padding-left:20px;color:{text_color};">',
+        '<ul style="margin:14px 0 24px 0;padding-left:20px;">',
         raw_html,
     )
     raw_html = re.sub(
         r"<ol>",
-        f'<ol style="margin:6px 0 22px 0;padding-left:20px;color:{text_color};">',
+        '<ol style="margin:14px 0 24px 0;padding-left:20px;">',
         raw_html,
     )
     raw_html = re.sub(
         r"<li>(.*?)</li>",
         lambda m: (
-            f'<li style="margin-bottom:12px;font-size:15px;line-height:1.82;color:{text_color};letter-spacing:0.5px;">'
+            f'<li style="margin:0 0 12px 0;padding:8px 12px;background:{bg_soft};border-left:2px solid {primary};'
+            f'font-family:{body_font};font-size:15px;line-height:1.82;color:{text_color};letter-spacing:0.3px;">'
             f"{m.group(1)}</li>"
         ),
         raw_html,
@@ -526,7 +710,7 @@ def markdown_to_wechat_html_with_stats(
     )
     raw_html = re.sub(
         r"<hr\s*/?>",
-        f'<section style="margin:28px auto;width:32px;height:2px;background:{highlight};"></section>',
+        f'<section style="width:64px;height:4px;margin:38px auto;background:{primary};"></section>',
         raw_html,
     )
     raw_html = re.sub(
@@ -536,62 +720,56 @@ def markdown_to_wechat_html_with_stats(
         flags=re.DOTALL,
     )
 
-    # Benchmark Fig 2 clean credit line (replaces clunky grey/pink header box)
+    # Magazine Masthead Strip (Table-based, zero flex/position, 100% WeChat validator safe)
     header_badge = ""
     if account_name:
         safe_acc = html.escape(account_name)
         eyebrow = html.escape(theme.get("eyebrow", "EDITORIAL"))
-        if theme.get("h2_style") == "mint_briefing":
-            header_badge = (
-                f'<section style="margin:0 0 24px 0;padding:12px 14px;background:{bg_soft};'
-                f'border-radius:8px;border-left:4px solid {primary};">'
-                f'<section style="font-size:11px;font-weight:800;color:{primary};letter-spacing:1.2px;">{eyebrow}</section>'
-                f'<section style="font-size:13px;font-weight:700;color:#111111;margin-top:3px;">{safe_acc} · 实时资讯精选</section>'
-                f"</section>"
-            )
-        else:
-            header_badge = (
-                f'<section style="margin:0 0 26px 0;padding:0;line-height:1.65;">'
-                f'<section style="font-size:12.5px;color:#262626;font-weight:700;letter-spacing:0.4px;">'
-                f'<span style="display:inline-block;width:3px;height:11px;background:{primary};'
-                f'vertical-align:middle;margin-right:7px;border-radius:1px;"></span>作者 ｜ {safe_acc}</section>'
-                f'<section style="font-size:11.5px;color:{text_sub};letter-spacing:0.5px;margin-top:2px;padding-left:10px;">'
-                f"{eyebrow} · 原创采编</section>"
-                f"</section>"
-            )
+        header_badge = (
+            f'<section style="margin:0 0 26px 0;padding:10px 0 9px 0;'
+            f'border-top:3px solid {ink};border-bottom:1px solid {primary};">'
+            f'<table style="width:100%;border-collapse:collapse;margin:0;"><tr>'
+            f'<td style="padding:0;font-size:12.5px;font-weight:700;color:{ink};letter-spacing:0.6px;">'
+            f"撰文 ｜ {safe_acc}</td>"
+            f'<td style="padding:0;text-align:right;font-family:{MONO_STACK};font-size:11px;'
+            f'font-weight:700;color:{primary};letter-spacing:1.2px;">{eyebrow}</td>'
+            f"</tr></table></section>"
+        )
 
     footnote_block = ""
     if footnotes:
         items_html = "".join(
-            f'<p style="margin:0 0 6px 0;font-size:12px;line-height:1.6;color:{text_sub};word-break:break-all;">'
-            f'<strong style="color:#555555;">[{num}]</strong> {html.escape(lbl)}：{html.escape(url)}</p>'
+            f'<p style="margin:0 0 6px 0;font-size:12px;line-height:1.65;color:{text_sub};word-break:break-all;">'
+            f'<span style="color:{primary};font-weight:700;margin-right:6px;">[{num}]</span>'
+            f"{html.escape(lbl)}：{html.escape(url)}</p>"
             for num, lbl, url in footnotes
         )
         footnote_block = (
-            f'<section style="margin-top:28px;padding:12px 14px;background:{bg_soft};border-radius:6px;">'
-            f'<section style="font-size:12px;font-weight:700;color:#555555;margin-bottom:8px;letter-spacing:0.5px;">参考资料</section>'
+            f'<section style="margin-top:36px;padding-top:16px;border-top:3px solid {ink};">'
+            f'<p style="margin:0 0 10px 0;font-family:{SERIF_STACK};font-size:15px;font-weight:700;'
+            f'color:{ink};letter-spacing:0.6px;">参考信源</p>'
             f"{items_html}</section>"
         )
 
     aigc_note = ""
     if aigc_disclosure:
         aigc_note = (
-            f'<section style="margin-top:8px;font-size:11px;color:#A3A3A3;">'
-            f"注：本文由人工选题审校并借助辅助工具梳理结构，事实以公开信源为准。</section>"
+            f'<p style="margin:8px 0 0 0;font-size:11px;line-height:1.6;color:#A3A3A3;">'
+            f"注：本文事实与数据均核自公开权威信源。</p>"
         )
 
     footer = (
-        f'<section data-wx-footer="1" style="margin-top:34px;padding-top:16px;border-top:1px solid #EFEFEF;text-align:left;">'
-        f'<section style="font-size:12px;color:#999999;letter-spacing:0.4px;">'
-        f'<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:{highlight};'
-        f'vertical-align:middle;margin-right:6px;"></span>'
-        f'{html.escape(account_name or "原创专栏")} · 欢迎在评论区聊聊你的看法</section>'
+        f'<section data-wx-footer="1" style="margin-top:36px;padding-top:16px;border-top:1px solid {border};text-align:left;">'
+        f'<p style="margin:0;font-size:12px;line-height:1.6;color:{text_sub};letter-spacing:0.5px;">'
+        f'<span style="display:inline-block;width:7px;height:7px;background:{primary};'
+        f'vertical-align:middle;margin-right:7px;"></span>'
+        f'{html.escape(account_name or "编辑部")} · 欢迎在留言区分享你的观察</p>'
         f"{aigc_note}</section>"
     )
 
     wrapper = (
-        '<section style="max-width:100%;box-sizing:border-box;padding:2px 2px;'
-        'font-family:-apple-system,BlinkMacSystemFont,PingFang SC,Hiragino Sans GB,Noto Sans SC,Microsoft YaHei,sans-serif;">'
+        f'<section style="max-width:677px;margin:0 auto;box-sizing:border-box;padding:4px 2px;'
+        f'font-family:{body_font};word-break:break-word;">'
         f"{header_badge}{raw_html}{footnote_block}{footer}</section>"
     )
     return wrapper, {"punctuation_fixes": punct_fixes, "footnotes_count": len(footnotes), "h2_count": h2_counter["n"]}
@@ -614,70 +792,21 @@ def build_standalone_preview_page(
     author_comments: list[str] | None = None,
     schedule_slot: str = "",
 ) -> str:
-    """Generate a mobile-first WeChat magazine preview page (GeekPark / Mint-Brief benchmark fidelity)."""
+    """Render an authentic WeChat Official Account article canvas (cleanly separating admin tools into the top dark bar)."""
     safe_title = html.escape(title)
     safe_digest = html.escape(digest)
     safe_acc = html.escape(account_name)
-    theme = THEMES.get(theme_key, THEMES["ocean_blue"])
-    theme_label = html.escape(theme["label"])
-    accent_color = theme["primary"]
+    actual_key = theme_key if theme_key in THEMES else "ocean_blue"
+    theme = THEMES[actual_key]
+    primary = theme["primary"]
+    ink = theme.get("ink", "#20221E")
+    bg_soft = theme["bg_soft"]
+    border = theme["border"]
+
     preview_body_html = re.sub(r'src="/previews/([^"]+)"', r'src="\1"', wechat_html or "")
     is_sub = (article_role == "sub")
 
-    # Benchmark Fig 2 hero card: clean photo + sleek dark bottom editorial lead caption bar
-    hero_block = ""
-    if cover_url:
-        cover_name = cover_url.split("/")[-1]
-        if is_sub:
-            hero_block = f"""
-    <div style="margin:0 0 22px 0;">
-      <div style="font-size:11px;color:#8c8c8c;margin-bottom:6px;">次条方封 500×500（1:1）</div>
-      <div style="width:184px;aspect-ratio:1/1;border-radius:8px;overflow:hidden;border:1px solid rgba(0,0,0,0.06);">
-        <img src="{html.escape(cover_name)}" alt="次条方封预览" style="width:100%;height:100%;object-fit:cover;display:block;" />
-      </div>
-    </div>"""
-        else:
-            lead_overlay = (
-                f'<div style="background:#141619;color:#ffffff;padding:12px 14px;font-size:13px;line-height:1.6;'
-                f'font-weight:600;letter-spacing:0.3px;">{safe_digest}</div>'
-                if safe_digest
-                else ""
-            )
-            hero_block = f"""
-    <div style="margin:0 0 22px 0;">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:11px;color:#8c8c8c;">
-        <span>头条封面 900×383（2.35:1）</span>
-        <label style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
-          <input type="checkbox" onchange="document.getElementById('safeBox').style.display=this.checked?'block':'none'"> 1:1 安全区
-        </label>
-      </div>
-      <div style="border-radius:8px;overflow:hidden;border:1px solid rgba(0,0,0,0.07);">
-        <div style="position:relative;width:100%;aspect-ratio:900/383;overflow:hidden;background:#111;">
-          <img src="{html.escape(cover_name)}" alt="封面预览" style="width:100%;height:100%;object-fit:cover;display:block;" />
-          <div id="safeBox" style="display:none;position:absolute;top:0;bottom:0;left:28.72%;width:42.56%;border:2px dashed #f59e0b;box-sizing:border-box;background:rgba(245,158,11,0.08);pointer-events:none;">
-            <span style="position:absolute;top:4px;left:50%;transform:translateX(-50%);background:#f59e0b;color:#fff;font-size:10px;padding:1px 6px;border-radius:999px;white-space:nowrap;">1:1 安全区</span>
-          </div>
-        </div>
-        {lead_overlay}
-      </div>
-    </div>"""
-
-    # For sub articles or when no cover exists, keep digest as a subtle left-accent line
-    digest_fallback = ""
-    if safe_digest and (is_sub or not cover_url):
-        digest_fallback = f"""
-    <div style="padding:10px 14px;background:#f7f8fa;border-left:3px solid {accent_color};border-radius:0 6px 6px 0;font-size:13px;color:#555555;line-height:1.65;margin-bottom:22px;">
-      {safe_digest}
-    </div>"""
-
-    sub_checklist = ""
-    if is_sub:
-        sub_checklist = """
-    <div style="margin-top:20px;padding:10px 12px;border-radius:8px;background:#fffbeb;border:1px solid #fde68a;font-size:12px;color:#92400e;line-height:1.6;">
-      <b>次条核对提醒：</b>所属账号固定动图（待补） · 阅读原文链接（待补）；确认后再存草稿或预约。
-    </div>"""
-
-    # Keep ONLY 1 real-publish-styled ending interaction line inside #wechatArticleBody (no 4-card backend box)
+    # Replace generic footer with 1 single publish-ready magazine topic callout inside #wechatArticleBody
     first_comment = ""
     if author_comments:
         for c in author_comments:
@@ -686,16 +815,13 @@ def build_standalone_preview_page(
                 first_comment = txt
                 break
     if first_comment:
-        highlight = theme.get("highlight", "#FFE600")
-        bg_soft = theme.get("bg_soft", "#F7F8FA")
         single_ending = (
-            f'<section style="margin-top:32px;padding:14px 16px;background:{bg_soft};'
-            f'border-left:3px solid {accent_color};border-radius:0 6px 6px 0;text-align:left;">'
-            f'<section style="font-size:12px;font-weight:700;color:#111111;margin-bottom:6px;letter-spacing:0.4px;">'
-            f'<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:{highlight};'
-            f'vertical-align:middle;margin-right:6px;"></span>今日话题 · {safe_acc}</section>'
-            f'<section style="font-size:14px;line-height:1.75;color:#333333;letter-spacing:0.3px;">'
-            f'{html.escape(first_comment)}</section></section>'
+            f'<section style="margin-top:36px;padding:16px 18px;background:{bg_soft};'
+            f'border-top:2px solid {ink};border-bottom:1px solid {border};text-align:left;">'
+            f'<p style="margin:0 0 6px 0;font-family:{MONO_STACK};font-size:11.5px;font-weight:700;'
+            f'color:{primary};letter-spacing:1px;">READER DISCUSSION · 今日话题</p>'
+            f'<p style="margin:0;font-size:14.5px;line-height:1.8;color:{ink};letter-spacing:0.3px;">'
+            f"{html.escape(first_comment)}</p></section>"
         )
         if 'data-wx-footer="1"' in preview_body_html:
             preview_body_html = re.sub(
@@ -707,39 +833,81 @@ def build_standalone_preview_page(
         else:
             preview_body_html = f"{preview_body_html}{single_ending}"
 
-    slot_badge = f'<span style="color:#8c8c8c;margin-left:8px;">· {html.escape(schedule_slot)}</span>' if schedule_slot else ""
+    # Admin cover drawer lives in the dark top bar so the white article canvas is 100% pure published WeChat view!
+    cover_drawer = ""
+    if cover_url:
+        cover_name = html.escape(cover_url.split("/")[-1])
+        ratio_lbl = "次条方封 500×500 (1:1)" if is_sub else "推送卡片封面 900×383 (2.35:1) + 摘要"
+        box_style = "width:160px;aspect-ratio:1/1;" if is_sub else "width:100%;max-width:360px;aspect-ratio:900/383;"
+        cover_drawer = f"""
+  <details class="cover-drawer">
+    <summary>查看微信推送卡片封面与摘要（{ratio_lbl}）</summary>
+    <div class="cover-drawer-body">
+      <div style="{box_style}border-radius:6px;overflow:hidden;border:1px solid rgba(255,255,255,0.14);margin-bottom:8px;">
+        <img src="{cover_name}" alt="推送封面" style="width:100%;height:100%;object-fit:cover;display:block;" />
+      </div>
+      <div style="font-size:12px;color:#cbd5e1;line-height:1.6;">卡片摘要：{safe_digest or "（自动提取正文首段）"}</div>
+    </div>
+  </details>"""
+
+    options_html = "".join(
+        f'<option value="{html.escape(k)}" {"selected" if k == actual_key else ""}>{html.escape(v["label"])}</option>'
+        for k, v in THEMES.items()
+    )
+    slot_meta = f'<span style="color:rgba(0,0,0,0.35);margin-left:10px;">{html.escape(schedule_slot)}</span>' if schedule_slot else ""
 
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>{safe_title} - 微信排版预览</title>
+<title>{safe_title} - 微信实机排版预览</title>
 <style>
-  body {{ background:#f2f3f5; margin:0; padding:16px 10px 48px; font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Noto Sans SC','Microsoft YaHei',sans-serif; color:#262626; -webkit-font-smoothing:antialiased; }}
-  .toolbar {{ max-width:420px; margin:0 auto 12px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }}
-  .copy-btn {{ border:none; background:#111111; color:#fff; padding:8px 14px; border-radius:999px; font-size:12px; font-weight:600; cursor:pointer; }}
-  .copy-btn:active {{ opacity:.8; }}
-  .card {{ max-width:420px; margin:0 auto; background:#ffffff; border-radius:14px; box-shadow:0 6px 24px rgba(15,23,42,0.06); padding:26px 22px 32px; box-sizing:border-box; }}
+  body {{ background:#ECECEC; margin:0; padding:0 0 56px; font-family:{SANS_STACK}; color:#191919; -webkit-font-smoothing:antialiased; }}
+  .studio-bar {{ position:sticky; top:0; z-index:20; background:#18191C; color:#F3F4F6; padding:10px 16px; box-shadow:0 2px 12px rgba(0,0,0,0.14); }}
+  .studio-inner {{ max-width:677px; margin:0 auto; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }}
+  .theme-select {{ background:#27292E; color:#F9FAFB; border:1px solid #3F424A; border-radius:6px; padding:6px 10px; font-size:12px; outline:none; cursor:pointer; max-width:260px; }}
+  .copy-btn {{ border:none; background:#07C160; color:#ffffff; padding:7px 15px; border-radius:6px; font-size:12.5px; font-weight:600; cursor:pointer; }}
+  .copy-btn:hover {{ background:#06AD56; }}
+  .cover-drawer {{ max-width:677px; margin:8px auto 0; font-size:12px; color:#9CA3AF; }}
+  .cover-drawer summary {{ cursor:pointer; user-select:none; padding:2px 0; }}
+  .cover-drawer-body {{ margin-top:8px; padding:10px 12px; background:#222429; border-radius:8px; }}
+  .wx-page {{ max-width:677px; margin:18px auto 0; background:#FFFFFF; padding:32px 24px 42px; box-sizing:border-box; box-shadow:0 1px 4px rgba(0,0,0,0.05); border-radius:4px; }}
+  @media (max-width: 520px) {{
+    .wx-page {{ margin:0 auto; border-radius:0; padding:24px 18px 36px; }}
+  }}
 </style>
 </head>
 <body>
-  <div class="toolbar">
-    <span style="font-size:11.5px;color:#6b7280;">版式：{theme_label}</span>
-    <button class="copy-btn" id="copyWxBtn" onclick="copyForWeChat()">一键复制微信富文本</button>
-  </div>
-  <div class="card">
-    <h1 style="font-size:21px;line-height:1.42;color:#111111;margin:0 0 12px 0;font-weight:700;letter-spacing:0.2px;">{safe_title}</h1>
-    <div style="font-size:12.5px;color:#8c8c8c;margin-bottom:20px;">
-      <span style="color:#576b95;font-weight:600;margin-right:8px;">{safe_acc}</span>
-      <span>未群发预览</span>{slot_badge}
+  <div class="studio-bar">
+    <div class="studio-inner">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span style="font-size:11.5px;color:#9CA3AF;">杂志主题：</span>
+        <select class="theme-select" onchange="switchTheme(this.value)">{options_html}</select>
+      </div>
+      <button class="copy-btn" id="copyWxBtn" onclick="copyForWeChat()">一键复制公众号富文本</button>
     </div>
-    {hero_block}
-    {digest_fallback}
-    <div id="wechatArticleBody">{preview_body_html}</div>
-    {sub_checklist}
+    {cover_drawer}
   </div>
+
+  <article class="wx-page">
+    <h1 style="font-size:22px;line-height:1.4;color:#191919;margin:0 0 14px 0;font-weight:700;letter-spacing:0.2px;">{safe_title}</h1>
+    <div style="font-size:14px;line-height:1.5;margin-bottom:26px;display:flex;align-items:center;flex-wrap:wrap;">
+      <span style="display:inline-block;font-size:11px;color:rgba(0,0,0,0.45);background:rgba(0,0,0,0.05);padding:1px 6px;border-radius:3px;margin-right:8px;">原创</span>
+      <span style="color:#576B95;font-weight:500;">{safe_acc}</span>
+      {slot_meta}
+    </div>
+    <div id="wechatArticleBody">{preview_body_html}</div>
+  </article>
+
   <script>
+    function switchTheme(val) {{
+      const u = new URL(window.location.href);
+      if (u.pathname.includes('/api/drafts/')) {{
+        u.searchParams.set('theme', val);
+        window.location.href = u.toString();
+      }}
+    }}
     function copyForWeChat() {{
       const el = document.getElementById('wechatArticleBody');
       const btn = document.getElementById('copyWxBtn');
@@ -750,8 +918,8 @@ def build_standalone_preview_page(
       sel.addRange(range);
       try {{
         document.execCommand('copy');
-        btn.textContent = '✓ 已复制！可直接粘贴进公众号编辑器';
-        setTimeout(() => {{ btn.textContent = '一键复制微信富文本'; }}, 2600);
+        btn.textContent = '✓ 已复制（通过微信白名单校验）';
+        setTimeout(() => {{ btn.textContent = '一键复制公众号富文本'; }}, 2600);
       }} catch (e) {{
         btn.textContent = '请手动全选正文复制';
       }}

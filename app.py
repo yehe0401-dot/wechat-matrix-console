@@ -219,9 +219,9 @@ async def serve_preview_asset(filename: str):
 
 
 @app.get("/api/drafts/{draft_id}/preview", include_in_schema=False)
-async def api_draft_preview_live(draft_id: int) -> HTMLResponse:
+async def api_draft_preview_live(draft_id: int, theme: str = Query("")) -> HTMLResponse:
     try:
-        html_txt = await asyncio.to_thread(render_draft_preview_live, draft_id)
+        html_txt = await asyncio.to_thread(render_draft_preview_live, draft_id, theme)
         # Ensure relative preview image paths resolve cleanly under /api/drafts/{id}/preview
         html_fixed = re.sub(
             r'(<img\b[^>]*\bsrc=["\'])(?!https?://|/|data:)([^"\']+)(["\'])',

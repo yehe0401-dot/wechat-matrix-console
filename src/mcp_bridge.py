@@ -396,13 +396,13 @@ def _crop_real_cover_image(bg_disk: Path, cover_disk: Path, role: str) -> None:
     cropped.save(cover_disk, format="JPEG", quality=92, optimize=True)
 
 
-def render_draft_preview_live(draft_id: int) -> str:
+def render_draft_preview_live(draft_id: int, theme_override: str = "") -> str:
     """Dynamically render a draft preview HTML from DB (100% immune to Cloud Run ephemeral disk resets)."""
     draft = get_draft(draft_id)
     if not draft:
         raise ValueError(f"草稿 #{draft_id} 不存在")
     md_raw = str(draft.get("markdown") or "")
-    theme_style = str(draft.get("theme_style") or "ocean_blue")
+    theme_style = (theme_override or "").strip() or str(draft.get("theme_style") or "ocean_blue")
     acct_name = str(draft.get("account_name") or "公众号")
     role = str(draft.get("article_role") or "main")
     cover_url = str(draft.get("cover_file") or "")
