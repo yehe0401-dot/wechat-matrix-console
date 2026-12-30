@@ -110,10 +110,10 @@ _fetch_running = False
 AUTO_STALE_SECONDS = 2 * 3600
 CLOUD_SYNC_URL = os.getenv("CLOUD_WORKBENCH_URL", "https://wechat-matrix-studio.cloud.run").strip().rstrip("/")
 FIXED_DAILY_SLOTS = [
-    {"group": 1, "name": "午间档", "crawl_time": "10:45", "prod_time": "11:00", "chao_pub": "11:50", "yl_pub": "11:45"},
-    {"group": 2, "name": "傍晚档", "crawl_time": "16:45", "prod_time": "17:00", "chao_pub": "17:50", "yl_pub": "17:45"},
-    {"group": 3, "name": "晚间档", "crawl_time": "19:45", "prod_time": "20:00", "chao_pub": "20:40", "yl_pub": "20:35"},
-    {"group": 4, "name": "深夜档", "crawl_time": "21:45", "prod_time": "22:00", "chao_pub": "22:35", "yl_pub": "22:30"},
+    {"group": 1, "name": "早间档", "crawl_time": "07:45", "prod_time": "08:00", "chao_pub": "08:45", "yl_pub": "08:30"},
+    {"group": 2, "name": "午间档", "crawl_time": "10:45", "prod_time": "11:00", "chao_pub": "11:50", "yl_pub": "11:45"},
+    {"group": 3, "name": "傍晚档", "crawl_time": "16:45", "prod_time": "17:00", "chao_pub": "17:50", "yl_pub": "17:45"},
+    {"group": 4, "name": "晚间档", "crawl_time": "19:45", "prod_time": "20:00", "chao_pub": "20:40", "yl_pub": "20:35"},
 ]
 
 
@@ -713,7 +713,7 @@ async def api_schedule_overview() -> dict[str, Any]:
         "beijing_now": now.strftime("%Y-%m-%d %H:%M:%S"),
         "today": today_str,
         "tomorrow": tomorrow_str,
-        "fixed_daily_policy": "每天 14:00（北京时间）提前预写次日推文并挂入明日定时排期；11:00 / 17:00 / 20:00 / 22:00 仅巡检补缺（严禁自动群发）；出稿前 15 分钟（07:45 / 10:45 / 13:45 / 16:45 / 19:45 / 21:45）自动补采全渠道热榜。",
+        "fixed_daily_policy": "每天 14:00（北京时间）提前预写次日（含次日 08:00-09:00 早间档）4 组推文并挂入明日定时排期；08:00 / 11:00 / 17:00 / 20:00 仅巡检补缺（严禁自动群发）；出稿前 15 分钟（07:45 / 10:45 / 13:45 / 16:45 / 19:45 / 21:45）自动补采全渠道热榜。",
         "fetch_health": {
             "scheduler_enabled": is_scheduler_enabled(),
             "fetch_cron_hours": get_fetch_cron_hours(),
