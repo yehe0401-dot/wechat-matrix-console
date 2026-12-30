@@ -2,22 +2,34 @@ name: Auto Crawl Every 2 Hours
 
 on:
   schedule:
-    # Runs every 2 hours (00:00, 02:00, 04:00, ..., 22:00 UTC+8 / UTC)
+    # Runs every 2 hours + 15 minutes before 08:00, 14:00 (next-day pre-draft) & every fixed slot (11/17/20/22 BJ = UTC+8)
     - cron: "0 */2 * * *"
+    - cron: "45 23,2,5,8,11,13 * * *"
   workflow_dispatch:
 
 jobs:
   trigger-cloud-run-crawl:
     runs-on: ubuntu-latest
     steps:
-      - name: Trigger Cloud Run 12-channel hot topics fetch
+      - name: Trigger Cloud Run multi-channel hot topics fetch with retry
         run: |
-          echo "Triggering https://wechat-matrix-studio.cloud.run/api/topics/fetch-and-analyze ..."
-          HTTP_CODE=$(curl -sS -m 120 -X POST \
-            -o /tmp/crawl_resp.json \
-            -w "%{http_code}" \
-            "https://wechat-matrix-studio.cloud.run/api/topics/fetch-and-analyze")
-          echo "HTTP_CODE=$HTTP_CODE"
-          head -c 500 /tmp/crawl_resp.json || true
-          echo ""
+          for attempt in 1 2; do
+            echo "Attempt $attempt: Triggering https://wechat-matrix-studio.cloud.run/api/topics/fetch-and-analyze ..."
+            HTTP_CODE=$(curl -sS -m 120 -X POST \
+              -o /tmp/crawl_resp.json \
+              -w "%{http_code}" \
+              "https://wechat-matrix-studio.cloud.run/api/topics/fetch-and-analyze" || echo "000")
+            echo "HTTP_CODE=$HTTP_CODE"
+            head -c 600 /tmp/crawl_resp.json || true
+            echo ""
+            if [ "$HTTP_CODE" -eq 200 ]; then
+              if grep -q '"complete":true' /tmp/crawl_resp.json || [ "$attempt" -eq 2 ]; then
+                exit 0
+              fi
+              echo "Partial channel failure detected, retrying once after 5s..."
+              sleep 5
+            else
+              sleep 5
+            fi
+          done
           test "$HTTP_CODE" -eq 200

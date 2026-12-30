@@ -600,7 +600,11 @@ function renderAutoRefreshPill() {
   const txt = document.getElementById('autoRefreshText');
   if (!dot || !txt) return;
   const st = STATE.status || {};
-  const last = st.last_fetch_at ? ` · 上次 ${st.last_fetch_at.slice(11, 16)}` : '';
+  const rep = st.last_fetch_report || {};
+  const chBadge = rep.total_channels
+    ? (rep.complete ? ` · ${rep.ok_channels}/${rep.total_channels}渠道全` : ` · ⚠仅${rep.ok_channels}/${rep.total_channels}渠道`)
+    : '';
+  const last = st.last_fetch_at ? ` · 上次 ${st.last_fetch_at.slice(11, 16)}${chBadge}` : '';
   if (st.scheduler_enabled) {
     dot.classList.add('on');
     const next = st.next_auto_fetch_at || '';
@@ -608,7 +612,7 @@ function renderAutoRefreshPill() {
       const cd = formatCountdown(next);
       txt.textContent = `预计自动更新：${next.slice(5, 16)}（${cd}）${last}`;
     } else {
-      txt.textContent = `自动更新已开启（点数 ${st.fetch_cron_hours || '8,12,18'} 时）${last}`;
+      txt.textContent = `自动更新已开启（点数 ${st.fetch_cron_hours || '0..22'} 时 + 出稿前15分）${last}`;
     }
   } else {
     dot.classList.remove('on');
@@ -762,23 +766,116 @@ async function loadDrafts() {
     STATE.drafts = data.items || data.drafts || [];
     STATE.draftMeta = {
       today: data.today || '',
+      tomorrow: data.tomorrow || '',
       dates: data.dates || [],
+      tomorrow_total: data.tomorrow_total ?? 0,
       today_total: data.today_total ?? STATE.drafts.length,
       history_total: data.history_total ?? 0,
       all_total: data.all_total ?? STATE.drafts.length,
     };
     document.getElementById('badgeDrafts').textContent = STATE.draftMeta.all_total;
     const cAll = document.getElementById('draftCntAll');
+    const cTmr = document.getElementById('draftCntTomorrow');
     const cToday = document.getElementById('draftCntToday');
     const cHist = document.getElementById('draftCntHistory');
     if (cAll) cAll.textContent = STATE.draftMeta.all_total;
+    if (cTmr) cTmr.textContent = STATE.draftMeta.tomorrow_total;
     if (cToday) cToday.textContent = STATE.draftMeta.today_total;
     if (cHist) cHist.textContent = STATE.draftMeta.history_total;
     renderDraftDateChips();
+    loadScheduleOverview();
     if (STATE.tab === 'drafts') renderDrafts();
   } catch (e) {
     if (box) box.innerHTML = `<div class="panel empty-state">加载草稿失败：${esc(e.message)}</div>`;
   }
+}
+
+STATE.scheduleDayTab = STATE.scheduleDayTab || 'tomorrow';
+STATE.scheduleOverview = null;
+
+function setScheduleDayTab(tab) {
+  STATE.scheduleDayTab = tab === 'today' ? 'today' : 'tomorrow';
+  renderScheduleOverview();
+}
+
+async function loadScheduleOverview() {
+  const box = document.getElementById('scheduleOverviewBox');
+  if (!box || window.STATIC_SNAPSHOT_MODE) return;
+  try {
+    STATE.scheduleOverview = await api('/api/schedule/overview');
+    renderScheduleOverview();
+  } catch (_) {}
+}
+
+function renderScheduleOverview() {
+  const box = document.getElementById('scheduleOverviewBox');
+  const ov = STATE.scheduleOverview;
+  if (!box || !ov) return;
+  const fh = ov.fetch_health || {};
+  const rep = fh.report || {};
+  const ps = ov.publish_safety || {};
+  const activeTab = STATE.scheduleDayTab || 'tomorrow';
+  const slots = activeTab === 'today' ? (ov.today_slots || []) : (ov.tomorrow_slots || []);
+  const crawlTag = rep.total_channels
+    ? (rep.complete
+        ? `<span class="tag tag-green">采集完整 ${rep.ok_channels}/${rep.total_channels} 渠道</span>`
+        : `<span class="tag tag-red" title="${esc((rep.failed_channels || []).join('、'))}">⚠ 漏采 ${(rep.failed_channels || []).length} 渠道</span>`)
+    : `<span class="tag">上次采集 ${esc((fh.last_fetch_at || '未知').slice(5, 16))}</span>`;
+  const boundText = (ps.accounts || []).map(a => `${a.name}:${a.wechat_bound ? '已绑AppID' : '未绑AppID'}`).join(' · ');
+
+  box.innerHTML = `
+  <div class="panel" style="padding:14px 16px;margin-bottom:14px;border-left:3px solid var(--accent)">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+      <div>
+        <div style="font-size:14.5px;font-weight:700;color:var(--text);display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span>定时采集与今/明日推文排期</span>
+          ${crawlTag}
+          <span class="tag ${ps.dry_run ? 'tag-orange' : 'tag-blue'}">${ps.dry_run ? '安全演练模式 · 仅工作台草稿' : '微信草稿箱模式 · 严禁自动群发'}</span>
+        </div>
+        <div style="font-size:12px;color:var(--text-3);margin-top:4px">
+          北京时间 ${esc(ov.beijing_now || '')} · 下次自动采集 ${esc((fh.next_auto_fetch_at || '').slice(5, 16))}（每2h + 出稿前15分：${esc(fh.pre_slot_crawl_times_bj || '')}）${boundText ? ` · ${esc(boundText)}` : ''}
+        </div>
+      </div>
+      <div class="form-row" style="gap:6px">
+        <div class="segmented">
+          <button class="seg-btn ${activeTab === 'today' ? 'active' : ''}" onclick="setScheduleDayTab('today')">今日4档 (${esc((ov.today || '').slice(5))})</button>
+          <button class="seg-btn ${activeTab === 'tomorrow' ? 'active' : ''}" onclick="setScheduleDayTab('tomorrow')">明日排期 (${esc((ov.tomorrow || '').slice(5))})</button>
+        </div>
+        <button class="btn btn-xs btn-soft" onclick="syncAllChannels().then(loadScheduleOverview)">立即补采全渠道</button>
+      </div>
+    </div>
+    <div style="font-size:12px;color:var(--text-2);background:var(--surface-soft);padding:8px 11px;border-radius:8px;border:1px solid var(--line);margin-bottom:10px">
+      ${esc(ov.fixed_daily_policy || '')}
+    </div>
+    <div class="grid-2" style="gap:10px">
+      ${slots.map(s => {
+        const badgeCls = s.state === 'ready' ? 'tag-green' : (s.state === 'missing' || s.state === 'partial' ? 'tag-red' : 'tag-purple');
+        return `
+        <div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--surface)">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:7px;flex-wrap:wrap">
+            <div style="font-weight:700;font-size:13px;color:var(--text)">第 ${s.group} 组 · ${esc(s.name)}（${esc(s.crawl_time)} 补采 → ${esc(s.prod_time)} 出稿）</div>
+            <span class="tag ${badgeCls}">${esc(s.state_label)}</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:5px;font-size:12px">
+            ${(s.items || []).map(it => {
+              if (it.draft) {
+                return `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:4px 7px;border-radius:6px;background:var(--surface-soft)">
+                  <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+                    <b>${esc(it.account_name)}·${esc(it.role_label)}</b>（建议 ${esc(it.suggested_publish_time)}）：${esc(it.draft.title)}
+                  </span>
+                  <a class="btn btn-xs btn-soft" style="flex-shrink:0" href="${esc(it.draft.preview_url)}" target="_blank">预览 #${it.draft.id}</a>
+                </div>`;
+              }
+              return `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:4px 7px;border-radius:6px;background:var(--surface-soft);color:var(--text-3)">
+                <span><b>${esc(it.account_name)}·${esc(it.role_label)}</b>（建议发送 ${esc(it.suggested_publish_time)}）</span>
+                <span>${activeTab === 'tomorrow' ? `待今日 14:00 预写 / 明日 ${esc(s.prod_time)} 补缺` : `待 ${esc(s.prod_time)} 触发`}</span>
+              </div>`;
+            }).join('')}
+          </div>
+        </div>`;
+      }).join('')}
+    </div>
+  </div>`;
 }
 
 function renderDraftDateChips() {

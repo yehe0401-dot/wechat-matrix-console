@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
+import json
+import os
 import re
 import sys
 from datetime import datetime, timedelta, timezone
 from contextlib import asynccontextmanager
 from typing import Any
 
+import httpx
 import uvicorn
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -105,10 +108,55 @@ BJ_TZ = timezone(timedelta(hours=8))
 _fetch_lock = asyncio.Lock()
 _fetch_running = False
 AUTO_STALE_SECONDS = 2 * 3600
+CLOUD_SYNC_URL = os.getenv("CLOUD_WORKBENCH_URL", "https://wechat-matrix-studio.cloud.run").strip().rstrip("/")
+FIXED_DAILY_SLOTS = [
+    {"group": 1, "name": "午间档", "crawl_time": "10:45", "prod_time": "11:00", "chao_pub": "11:50", "yl_pub": "11:45"},
+    {"group": 2, "name": "傍晚档", "crawl_time": "16:45", "prod_time": "17:00", "chao_pub": "17:50", "yl_pub": "17:45"},
+    {"group": 3, "name": "晚间档", "crawl_time": "19:45", "prod_time": "20:00", "chao_pub": "20:40", "yl_pub": "20:35"},
+    {"group": 4, "name": "深夜档", "crawl_time": "21:45", "prod_time": "22:00", "chao_pub": "22:35", "yl_pub": "22:30"},
+]
 
 
 def _now_bj() -> datetime:
     return datetime.now(BJ_TZ)
+
+
+def _save_fetch_report(res: dict[str, Any], inserted_count: int, analyzed_count: int) -> dict[str, Any]:
+    now_s = _now_bj().strftime("%Y-%m-%d %H:%M:%S")
+    report = {
+        "fetched_at": now_s,
+        "fetched_raw": len(res.get("items", [])),
+        "inserted_new": inserted_count,
+        "analyzed_count": analyzed_count,
+        "ok_channels": int(res.get("ok_channels") or 0),
+        "total_channels": int(res.get("total_channels") or 0),
+        "failed_channels": list(res.get("failed_channels") or []),
+        "complete": bool(res.get("complete", False)),
+    }
+    set_cache("last_fetch_at", now_s, 30 * 86400)
+    set_cache("last_fetch_report", json.dumps(report, ensure_ascii=False), 30 * 86400)
+    return report
+
+
+def _get_last_fetch_report() -> dict[str, Any]:
+    raw = get_cache("last_fetch_report") or ""
+    if not raw:
+        return {}
+    try:
+        return json.loads(raw)
+    except Exception:
+        return {}
+
+
+async def _poke_cloud_fetch_if_local() -> None:
+    """When running locally, also wake Cloud Run to crawl so GitHub Actions cron drops never leave Cloud stale."""
+    if os.getenv("K_SERVICE") or not CLOUD_SYNC_URL:
+        return
+    try:
+        async with httpx.AsyncClient(timeout=90.0) as client:
+            await client.post(f"{CLOUD_SYNC_URL}/api/topics/fetch-and-analyze", json={})
+    except Exception:
+        pass
 
 
 def _next_2h_slot_bj() -> str:
@@ -129,9 +177,10 @@ async def scheduled_fetch_and_analyze_job() -> None:
         _fetch_running = True
         try:
             res = await fetch_all_hot_topics()
-            insert_raw_topics(res.get("items", []))
-            await asyncio.to_thread(analyze_pending_topics)
-            set_cache("last_fetch_at", _now_bj().strftime("%Y-%m-%d %H:%M:%S"), 30 * 86400)
+            inserted = insert_raw_topics(res.get("items", []))
+            analysis = await asyncio.to_thread(analyze_pending_topics)
+            _save_fetch_report(res, len(inserted), int(analysis.get("analyzed_count") or 0))
+            asyncio.create_task(_poke_cloud_fetch_if_local())
         finally:
             _fetch_running = False
 
@@ -164,16 +213,28 @@ def _apply_scheduler_config() -> None:
             id="daily_hot_fetch",
             replace_existing=True,
         )
+        # Guaranteed pre-slot refresh 15 minutes before 08:00, 14:00 (next-day pre-draft) & every fixed slot (11/17/20/22 BJ)
+        scheduler.add_job(
+            scheduled_fetch_and_analyze_job,
+            CronTrigger(hour="7,10,13,16,19,21", minute=45, timezone=BJ_TZ),
+            id="pre_slot_hot_fetch",
+            replace_existing=True,
+        )
     else:
-        if scheduler.running and scheduler.get_job("daily_hot_fetch"):
-            scheduler.remove_job("daily_hot_fetch")
+        for jid in ("daily_hot_fetch", "pre_slot_hot_fetch"):
+            if scheduler.running and scheduler.get_job(jid):
+                scheduler.remove_job(jid)
 
 
 def _get_next_auto_fetch_at() -> str:
-    if is_scheduler_enabled():
-        job = scheduler.get_job("daily_hot_fetch") if scheduler.running else None
-        if job and job.next_run_time:
-            return job.next_run_time.astimezone(BJ_TZ).strftime("%Y-%m-%d %H:%M:%S")
+    if is_scheduler_enabled() and scheduler.running:
+        times = []
+        for jid in ("daily_hot_fetch", "pre_slot_hot_fetch"):
+            job = scheduler.get_job(jid)
+            if job and job.next_run_time:
+                times.append(job.next_run_time.astimezone(BJ_TZ))
+        if times:
+            return min(times).strftime("%Y-%m-%d %H:%M:%S")
     return _next_2h_slot_bj()
 
 
@@ -192,14 +253,7 @@ async def lifespan(app: FastAPI):
                 pass
         asyncio.create_task(_warmup_fetch())
     if is_scheduler_enabled():
-        hours = get_fetch_cron_hours()
-        scheduler.add_job(
-            scheduled_fetch_and_analyze_job,
-            CronTrigger(hour=hours, minute=0, timezone=BJ_TZ),
-            id="daily_hot_fetch",
-            replace_existing=True,
-        )
-        scheduler.start()
+        _apply_scheduler_config()
     yield
     if scheduler.running:
         scheduler.shutdown(wait=False)
@@ -381,8 +435,10 @@ async def api_system_status() -> dict[str, Any]:
         "hot_api_base": get_hot_api_base(),
         "scheduler_enabled": is_scheduler_enabled(),
         "fetch_cron_hours": get_fetch_cron_hours(),
+        "pre_slot_crawl_times_bj": "07:45, 10:45, 13:45, 16:45, 19:45, 21:45",
         "next_auto_fetch_at": _get_next_auto_fetch_at(),
         "last_fetch_at": get_cache("last_fetch_at") or "",
+        "last_fetch_report": _get_last_fetch_report(),
         "has_demo_data": has_demo_data(),
         "themes": {k: v["label"] for k, v in THEMES.items()},
         "platform_pools": PLATFORM_POOLS,
@@ -484,13 +540,17 @@ async def api_fetch_and_analyze() -> dict[str, Any]:
     raw_items = fetched.get("items", [])
     inserted_ids = insert_raw_topics(raw_items)
     analysis_res = await asyncio.to_thread(analyze_pending_topics)
-    set_cache("last_fetch_at", _now_bj().strftime("%Y-%m-%d %H:%M:%S"), 30 * 86400)
+    report = _save_fetch_report(fetched, len(inserted_ids), int(analysis_res.get("analyzed_count") or 0))
     return {
         "fetched_raw": len(raw_items),
         "inserted_new": len(inserted_ids),
         "analyzed_count": analysis_res.get("analyzed_count", 0),
         "analysis_mode": analysis_res.get("mode"),
         "notice": analysis_res.get("notice", ""),
+        "ok_channels": report["ok_channels"],
+        "total_channels": report["total_channels"],
+        "failed_channels": report["failed_channels"],
+        "complete": report["complete"],
         "sources": fetched.get("sources", []),
     }
 
@@ -548,6 +608,130 @@ async def api_cook_order(body: CookOrderIn) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.get("/api/schedule/overview")
+async def api_schedule_overview() -> dict[str, Any]:
+    now = _now_bj()
+    today_str = now.strftime("%Y-%m-%d")
+    tomorrow_dt = now + timedelta(days=1)
+    tomorrow_str = tomorrow_dt.strftime("%Y-%m-%d")
+
+    all_drafts = list_drafts(limit=200)
+    accounts = list_accounts(only_enabled=False)
+    target_names = ["潮潮星球", "研灵同学"]
+
+    def _match_draft(target_date: str, group_num: int, acc_name: str, role: str, is_tomorrow: bool) -> dict[str, Any] | None:
+        g_tags = (f"第 {group_num} 组", f"第{group_num}组", f"第{group_num}/4组")
+        for d in all_drafts:
+            if acc_name not in str(d.get("account_name") or ""):
+                continue
+            d_role = str(d.get("article_role") or "main")
+            if d_role != role:
+                continue
+            slot = str(d.get("schedule_slot") or "")
+            c_date = str(d.get("created_at") or "")[:10]
+            if is_tomorrow:
+                is_tmr_tag = (target_date in slot) or (target_date[5:] in slot) or ("明日" in slot) or ("明天" in slot)
+                if not is_tmr_tag:
+                    continue
+            else:
+                if tomorrow_str in slot:
+                    continue
+                if c_date != target_date and target_date not in slot:
+                    continue
+                if (target_date not in slot) and ("明日" in slot or "明天" in slot):
+                    continue
+            if any(t in slot for t in g_tags):
+                return {
+                    "id": d.get("id"),
+                    "title": d.get("title"),
+                    "status": d.get("status"),
+                    "theme_style": d.get("theme_style"),
+                    "schedule_slot": slot,
+                    "created_at": d.get("created_at"),
+                    "preview_url": f"/api/drafts/{d.get('id')}/preview",
+                }
+        return None
+
+    def _build_day_slots(day_str: str, is_tomorrow: bool) -> list[dict[str, Any]]:
+        out = []
+        for s in FIXED_DAILY_SLOTS:
+            g = s["group"]
+            prod_h = int(s["prod_time"].split(":")[0])
+            items = []
+            done_cnt = 0
+            for acc in target_names:
+                pub_t = s["chao_pub"] if "潮潮" in acc else s["yl_pub"]
+                for role in ("main", "sub"):
+                    matched = _match_draft(day_str, g, acc, role, is_tomorrow)
+                    if matched:
+                        done_cnt += 1
+                    items.append({
+                        "account_name": acc,
+                        "article_role": role,
+                        "role_label": "头条" if role == "main" else "次条",
+                        "suggested_publish_time": pub_t,
+                        "draft": matched,
+                    })
+            if done_cnt == 4:
+                state = "ready"
+                state_label = "已入草稿队列 (4/4)"
+            elif is_tomorrow:
+                state = "scheduled_tomorrow"
+                state_label = "待今日 14:00 预写次日稿" if done_cnt == 0 else f"已预排 ({done_cnt}/4)"
+            elif now.hour < prod_h:
+                state = "upcoming"
+                state_label = f"待今日 {s['prod_time']} 整点触发"
+            else:
+                state = "partial" if done_cnt > 0 else "missing"
+                state_label = f"已入库 {done_cnt}/4（待补齐）"
+            out.append({
+                "date": day_str,
+                "group": g,
+                "name": s["name"],
+                "crawl_time": s["crawl_time"],
+                "prod_time": s["prod_time"],
+                "state": state,
+                "state_label": state_label,
+                "done_count": done_cnt,
+                "total_count": 4,
+                "items": items,
+            })
+        return out
+
+    acc_binding = []
+    for a in accounts:
+        if any(t in str(a.get("name") or "") for t in target_names):
+            has_cred = bool((a.get("appid") or "").strip() and (a.get("secret") or "").strip() and not str(a.get("appid") or "").startswith("wx_demo_"))
+            acc_binding.append({
+                "id": a.get("id"),
+                "name": a.get("name"),
+                "enabled": bool(a.get("enabled")),
+                "wechat_bound": has_cred,
+            })
+
+    return {
+        "beijing_now": now.strftime("%Y-%m-%d %H:%M:%S"),
+        "today": today_str,
+        "tomorrow": tomorrow_str,
+        "fixed_daily_policy": "每天 14:00（北京时间）提前预写次日推文并挂入明日定时排期；11:00 / 17:00 / 20:00 / 22:00 仅巡检补缺（严禁自动群发）；出稿前 15 分钟（07:45 / 10:45 / 13:45 / 16:45 / 19:45 / 21:45）自动补采全渠道热榜。",
+        "fetch_health": {
+            "scheduler_enabled": is_scheduler_enabled(),
+            "fetch_cron_hours": get_fetch_cron_hours(),
+            "pre_slot_crawl_times_bj": "07:45, 10:45, 13:45, 16:45, 19:45, 21:45",
+            "last_fetch_at": get_cache("last_fetch_at") or "",
+            "next_auto_fetch_at": _get_next_auto_fetch_at(),
+            "report": _get_last_fetch_report(),
+        },
+        "publish_safety": {
+            "dry_run": is_dry_run(),
+            "auto_publish_forbidden": True,
+            "accounts": acc_binding,
+        },
+        "today_slots": _build_day_slots(today_str, False),
+        "tomorrow_slots": _build_day_slots(tomorrow_str, True),
+    }
+
+
 @app.get("/api/drafts")
 async def api_list_drafts(
     account_id: int | None = Query(None),
@@ -555,18 +739,23 @@ async def api_list_drafts(
     date_str: str = Query(""),
     scope: str = Query("all"),
 ) -> dict[str, Any]:
-    today_str = datetime.now().strftime("%Y-%m-%d")
+    now_bj = _now_bj()
+    today_str = now_bj.strftime("%Y-%m-%d")
+    tomorrow_str = (now_bj + timedelta(days=1)).strftime("%Y-%m-%d")
     items = list_drafts(account_id=account_id, status=status, date_str=date_str, scope=scope)
     dates = list_draft_dates()
-    today_total = sum(d["total"] for d in dates if d["date"] == today_str)
-    history_total = sum(d["total"] for d in dates if d["date"] < today_str)
+    tomorrow_total = len(list_drafts(account_id=account_id, status=status, scope="tomorrow", limit=200))
+    today_total = len(list_drafts(account_id=account_id, status=status, scope="today", limit=200))
+    history_total = len(list_drafts(account_id=account_id, status=status, scope="history", limit=200))
     return {
         "items": items,
         "total": len(items),
         "today": today_str,
+        "tomorrow": tomorrow_str,
+        "tomorrow_total": tomorrow_total,
         "today_total": today_total,
         "history_total": history_total,
-        "all_total": today_total + history_total,
+        "all_total": tomorrow_total + today_total + history_total,
         "dates": dates,
     }
 

@@ -846,38 +846,78 @@ async def _fetch_weibo_entertainment(client: httpx.AsyncClient) -> tuple[dict[st
 async def fetch_all_hot_topics() -> dict[str, Any]:
     hot_api_base = get_hot_api_base()
     async with httpx.AsyncClient(follow_redirects=True, verify=False) as client:
-        tasks = [
+        named_jobs: list[tuple[str, Any]] = [
             # 4 Dedicated Morning Briefing Sources (~08:00 public web feeds)
-            _fetch_36kr_morning(client),
-            _fetch_ithome_morning(client),
-            _fetch_huxiu_morning(client),
-            _fetch_cls_morning(client),
+            ("36氪·8点1氪", lambda: _fetch_36kr_morning(client)),
+            ("IT之家·早间科技", lambda: _fetch_ithome_morning(client)),
+            ("虎嗅·早间深度", lambda: _fetch_huxiu_morning(client)),
+            ("财联社·早间电报", lambda: _fetch_cls_morning(client)),
             # Real-time Hot Channels (every 2 hours)
-            _fetch_weibo_entertainment(client),
-            _fetch_zhihu(client),
-            _fetch_zhihu_topsearch_once_daily(client),
-            _fetch_newsnow_source(client, "weibo", "微博", "微博热搜", limit=12),
-            _fetch_sspai(client),
-            _fetch_newsnow_source(client, "douyin", "抖音", "抖音热榜", limit=12),
-            _fetch_bilibili(client),
-            _fetch_qq_news(client),
-            _fetch_thepaper(client),
-            _fetch_baidu(client),
-            _fetch_toutiao(client),
-            _fetch_newsnow_source(client, "tieba", "小红书", "贴吧热议", limit=10),
-            _fetch_newsnow_source(client, "wallstreetcn-hot", "知乎", "商业财经", limit=10),
+            ("微博文娱榜", lambda: _fetch_weibo_entertainment(client)),
+            ("知乎热榜", lambda: _fetch_zhihu(client)),
+            ("知乎热榜·热搜词", lambda: _fetch_zhihu_topsearch_once_daily(client)),
+            ("微博热搜", lambda: _fetch_newsnow_source(client, "weibo", "微博", "微博热搜", limit=12)),
+            ("小红书·生活精选", lambda: _fetch_sspai(client)),
+            ("抖音热榜", lambda: _fetch_newsnow_source(client, "douyin", "抖音", "抖音热榜", limit=12)),
+            ("B站热门", lambda: _fetch_bilibili(client)),
+            ("腾讯深读", lambda: _fetch_qq_news(client)),
+            ("澎湃新闻", lambda: _fetch_thepaper(client)),
+            ("百度热搜", lambda: _fetch_baidu(client)),
+            ("今日头条", lambda: _fetch_toutiao(client)),
+            ("贴吧热议", lambda: _fetch_newsnow_source(client, "tieba", "小红书", "贴吧热议", limit=10)),
+            ("商业财经", lambda: _fetch_newsnow_source(client, "wallstreetcn-hot", "知乎", "商业财经", limit=10)),
         ]
         if hot_api_base:
-            tasks.append(_fetch_newsnow_source(client, "xiaohongshu", "小红书", "小红书热榜", limit=10))
-        results = await asyncio.gather(*tasks, return_exceptions=True)
+            named_jobs.append(("小红书热榜", lambda: _fetch_newsnow_source(client, "xiaohongshu", "小红书", "小红书热榜", limit=10)))
+
+        results = await asyncio.gather(*(fn() for _, fn in named_jobs), return_exceptions=True)
+
+        # Automatic 1-time retry for any failed channel (skipping once-daily Zhihu top_search)
+        retry_indices: list[int] = []
+        parsed: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+        for idx, ((name, _), res) in enumerate(zip(named_jobs, results)):
+            if isinstance(res, Exception):
+                parsed.append(({"source": name, "ok": False, "count": 0, "note": str(res)[:40]}, []))
+                if name != "知乎热榜·热搜词":
+                    retry_indices.append(idx)
+            else:
+                st, arr = res
+                parsed.append((st, arr))
+                if not st.get("ok") and name != "知乎热榜·热搜词":
+                    retry_indices.append(idx)
+
+        if retry_indices:
+            await asyncio.sleep(1.5)
+            retry_res = await asyncio.gather(*(named_jobs[i][1]() for i in retry_indices), return_exceptions=True)
+            for idx, r2 in zip(retry_indices, retry_res):
+                if not isinstance(r2, Exception):
+                    st2, arr2 = r2
+                    if st2.get("ok") and arr2:
+                        st2["note"] = f"{st2.get('note', '')}（重试成功）".strip()
+                        parsed[idx] = (st2, arr2)
 
     all_items: list[dict[str, Any]] = []
     statuses: list[dict[str, Any]] = []
-    for res in results:
-        if isinstance(res, Exception):
-            continue
-        st, arr = res
+    failed_channels: list[str] = []
+    core_total = 0
+    core_ok = 0
+    for st, arr in parsed:
         statuses.append(st)
         all_items.extend(arr)
+        if st.get("source") == "知乎热榜·热搜词":
+            continue
+        core_total += 1
+        if st.get("ok"):
+            core_ok += 1
+        else:
+            failed_channels.append(f"{st.get('source')}({st.get('note', '失败')})")
 
-    return {"items": all_items, "sources": statuses, "mode": "morning4_plus_realtime"}
+    return {
+        "items": all_items,
+        "sources": statuses,
+        "mode": "morning4_plus_realtime",
+        "ok_channels": core_ok,
+        "total_channels": core_total,
+        "failed_channels": failed_channels,
+        "complete": len(failed_channels) == 0 and core_ok == core_total,
+    }

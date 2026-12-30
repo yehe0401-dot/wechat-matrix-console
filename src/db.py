@@ -7,11 +7,13 @@ try:
 except ImportError:  # Cloud Run minimal Python base image fallback
     import pysqlite3 as sqlite3  # type: ignore[no-redef]
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from src.config import DB_PATH
 from src.formatter import markdown_to_wechat_html
+
+BJ_TZ = timezone(timedelta(hours=8))
 
 INGREDIENT_BASKETS = [
     "社会民生",
@@ -32,7 +34,7 @@ def get_conn() -> sqlite3.Connection:
 
 
 def now_str() -> str:
-    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    return datetime.now(BJ_TZ).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def normalize_title(title: str) -> str:
@@ -671,7 +673,9 @@ def list_drafts(
 ) -> list[dict[str, Any]]:
     clauses = ["1=1"]
     params: list[Any] = []
-    today_str = datetime.now().strftime("%Y-%m-%d")
+    now_bj = datetime.now(BJ_TZ)
+    today_str = now_bj.strftime("%Y-%m-%d")
+    tomorrow_str = (now_bj + timedelta(days=1)).strftime("%Y-%m-%d")
     if account_id:
         clauses.append("account_id = ?")
         params.append(account_id)
@@ -679,14 +683,17 @@ def list_drafts(
         clauses.append("status = ?")
         params.append(status)
     if date_str:
-        clauses.append("created_at LIKE ?")
-        params.append(f"{date_str}%")
+        clauses.append("(created_at LIKE ? OR schedule_slot LIKE ?)")
+        params.extend([f"{date_str}%", f"%{date_str}%"])
+    elif scope == "tomorrow":
+        clauses.append("(schedule_slot LIKE ? OR schedule_slot LIKE '%明日%' OR schedule_slot LIKE '%明天%')")
+        params.append(f"%{tomorrow_str}%")
     elif scope == "today":
-        clauses.append("created_at LIKE ?")
-        params.append(f"{today_str}%")
+        clauses.append("((created_at LIKE ? OR schedule_slot LIKE ?) AND schedule_slot NOT LIKE ?)")
+        params.extend([f"{today_str}%", f"%{today_str}%", f"%{tomorrow_str}%"])
     elif scope == "history":
-        clauses.append("substr(created_at, 1, 10) < ?")
-        params.append(today_str)
+        clauses.append("(substr(created_at, 1, 10) < ? AND schedule_slot NOT LIKE ? AND schedule_slot NOT LIKE ?)")
+        params.extend([today_str, f"%{today_str}%", f"%{tomorrow_str}%"])
     sql = f"SELECT * FROM drafts WHERE {' AND '.join(clauses)} ORDER BY id DESC LIMIT ?"
     params.append(limit)
     with get_conn() as conn:

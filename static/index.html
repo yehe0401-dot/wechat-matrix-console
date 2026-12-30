@@ -181,6 +181,7 @@
           <div class="form-row">
             <div class="segmented" id="draftScopeToggle">
               <button class="seg-btn active" data-scope="all" onclick="setDraftScope('all')">全部时间 <span id="draftCntAll">0</span></button>
+              <button class="seg-btn" data-scope="tomorrow" onclick="setDraftScope('tomorrow')">明日待发 <span id="draftCntTomorrow">0</span></button>
               <button class="seg-btn" data-scope="today" onclick="setDraftScope('today')">今日草稿 <span id="draftCntToday">0</span></button>
               <button class="seg-btn" data-scope="history" onclick="setDraftScope('history')">历史内容 <span id="draftCntHistory">0</span></button>
             </div>
@@ -210,6 +211,7 @@
           </div>
           <div id="draftDateChips" class="date-chips"></div>
         </div>
+        <div id="scheduleOverviewBox"></div>
         <div id="draftsContainer"></div>
       </section>
 
