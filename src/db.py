@@ -598,17 +598,33 @@ def update_draft_content(
     theme_style: str | None = None,
     cover_file: str | None = None,
     quality_report: dict[str, Any] | None = None,
+    title_candidates: list[Any] | None = None,
+    recipe_note: str | None = None,
+    author_comments: list[str] | None = None,
+    schedule_slot: str | None = None,
 ) -> dict[str, Any]:
     existing = get_draft(draft_id)
     if not existing:
         raise ValueError(f"草稿 #{draft_id} 不存在")
     style = theme_style or existing.get("theme_style", "ocean_blue")
-    html_content = markdown_to_wechat_html(markdown_text, style, existing["account_name"])
+    role = str(existing.get("article_role") or "main")
+    comments_final = author_comments if author_comments is not None else (existing.get("author_comments") or [])
+    first_q = str(comments_final[0]).strip() if comments_final else ""
+    html_content = markdown_to_wechat_html(
+        markdown_text,
+        style,
+        existing["account_name"],
+        article_role=role,
+        interaction_question=first_q,
+    )
     cov = cover_file if cover_file is not None else (existing.get("cover_file") or "")
     qr = quality_report if quality_report is not None else (existing.get("quality_report") or {})
+    cands_final = title_candidates if title_candidates is not None else (existing.get("title_candidates") or [])
+    note_final = recipe_note if recipe_note is not None else (existing.get("recipe_note") or "")
+    slot_final = schedule_slot if schedule_slot is not None else (existing.get("schedule_slot") or "")
     with get_conn() as conn:
         conn.execute(
-            "UPDATE drafts SET title=?, digest=?, markdown=?, html_content=?, theme_style=?, cover_file=?, quality_report=?, updated_at=? WHERE id=?",
+            "UPDATE drafts SET title=?, digest=?, markdown=?, html_content=?, theme_style=?, cover_file=?, quality_report=?, title_candidates=?, recipe_note=?, author_comments=?, schedule_slot=?, updated_at=? WHERE id=?",
             (
                 title.strip(),
                 digest.strip(),
@@ -617,6 +633,10 @@ def update_draft_content(
                 style,
                 cov,
                 json.dumps(qr, ensure_ascii=False),
+                json.dumps(cands_final, ensure_ascii=False),
+                note_final,
+                json.dumps(comments_final, ensure_ascii=False),
+                slot_final,
                 now_str(),
                 draft_id,
             ),

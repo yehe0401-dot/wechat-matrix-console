@@ -47,24 +47,34 @@ def _strip_leading_cn_num(text: str) -> str:
     return re.sub(r"^(?:[一二三四五六七八九十]+[、.．]\s*|\d{1,2}[、.．\s]+)", "", text.strip())
 
 
-def _quote_safe_cut(s: str, threshold: int = 94) -> list[str]:
-    """Split dense semicolon paragraphs at balanced midpoint without mutating any punctuation."""
-    if len(s) <= threshold or "；" not in s or any(x in s for x in ("**", "[", "http", "`")):
+def _quote_safe_cut(s: str, threshold: int = 76) -> list[str]:
+    """Split dense semicolon paragraphs at balanced midpoint (bold & quote safe) without mutating punctuation."""
+    if len(s) <= threshold or "；" not in s or any(x in s for x in ("[", "http", "`")):
         return [s]
     ends: list[int] = []
     stack: list[str] = []
+    in_bold = False
     pairs = dict(zip("“‘「『（《【(", "”’」』）》】)"))
-    for i, ch in enumerate(s, 1):
+    i = 0
+    n_len = len(s)
+    while i < n_len:
+        if s[i : i + 2] == "**":
+            in_bold = not in_bold
+            i += 2
+            continue
+        ch = s[i]
+        pos = i + 1
         if ch in pairs:
             stack.append(pairs[ch])
         elif stack and ch == stack[-1]:
             stack.pop()
-        elif not stack and ch in "；。！？" and 30 <= i <= len(s) - 30:
-            ends.append(i)
-    if not ends or stack:
+        elif not stack and not in_bold and ch in "；。！？" and 22 <= pos <= n_len - 22:
+            ends.append(pos)
+        i += 1
+    if not ends or stack or in_bold:
         return [s]
-    n = min(ends, key=lambda i: abs(i - len(s) / 2))
-    return _quote_safe_cut(s[:n], threshold) + _quote_safe_cut(s[n:], threshold)
+    n = min(ends, key=lambda idx: abs(idx - n_len / 2))
+    return _quote_safe_cut(s[:n].strip(), threshold) + _quote_safe_cut(s[n:].strip(), threshold)
 
 
 def _make_inline_formatter(strong_style: str, code_style: str, sup_color: str) -> Callable[[str], str]:
@@ -214,10 +224,14 @@ def _parse_structured_blocks(
             blocks.append({"type": "gossip", "num": num_tok, "text": "".join(body_parts)})
             continue
 
-        # Regular paragraph (merge consecutive soft-wrapped lines unless next line starts a special block)
+        # Regular paragraph (preserve explicit author sentence breaks after ；。！？ so short lines stay airy!)
         p_parts = [ln]
         i += 1
         while i < n:
+            cur_joined = "".join(p_parts)
+            # If the current line already ends a complete clause/sentence (including trailing quote/bold), do NOT glue next line!
+            if len(cur_joined) >= 16 and re.search(r"[。！？；](?:[”’」』）》】*]|\*\*)*$", cur_joined) and cur_joined.count("**") % 2 == 0:
+                break
             nxt = lines[i].strip()
             if (
                 not nxt
@@ -396,17 +410,22 @@ def render_film_archive(
             out.append(f'<section style="margin:22px 0;">{b["html"]}</section>')
         elif bt == "p":
             p_seen += 1
-            # Insert at most 2 film frame markers on zero-H2, non-gossip short articles when not adjacent to an image
             prev_is_img = (idx > 0 and expanded[idx - 1]["type"] == "img")
-            if not has_h2 and not has_gossip and p_total >= 5 and frame_no <= 3 and not prev_is_img:
-                if (frame_no == 2 and p_seen == max(3, p_total // 3 + 1)) or (frame_no == 3 and p_seen == max(5, (p_total * 2) // 3 + 1)):
+            if not has_h2 and not has_gossip and p_total >= 3 and frame_no <= 3 and not prev_is_img:
+                if (frame_no == 2 and p_seen == max(2, p_total // 3 + 1)) or (frame_no == 3 and p_seen == max(4, (p_total * 2) // 3 + 1)):
                     out.append(
                         f'<p style="margin:24px 0 12px 0;border-top:1px dashed #B5AA9A;padding-top:6px;'
                         f'font-family:{MONO_STACK};font-size:11px;color:#815224;letter-spacing:2px;text-align:left;">'
                         f"FRAME　0{frame_no}</p>"
                     )
                     frame_no += 1
-            out.append(f'<p style="{body_css}">{inline(b["text"])}</p>')
+            if not has_h2 and "**" in b["text"]:
+                out.append(
+                    f'<section style="margin:18px 0;padding:12px 14px;background:#FAF7EF;border-left:3px solid #B77840;">'
+                    f'<p style="margin:0;font-size:16px;line-height:1.82;color:#191A1D;text-align:left;">{inline(b["text"])}</p></section>'
+                )
+            else:
+                out.append(f'<p style="{body_css}">{inline(b["text"])}</p>')
 
     out.append(_render_refs(refs, "#DCD4C6", "#815224", "#6B645C"))
 
@@ -542,7 +561,7 @@ def render_rouge_cover(
         elif bt == "p":
             p_seen += 1
             prev_is_img = (idx > 0 and expanded[idx - 1]["type"] == "img")
-            if not has_h2 and not has_gossip and p_total >= 5 and cut_no <= 3 and not prev_is_img:
+            if not has_h2 and not has_gossip and p_total >= 3 and cut_no <= 3 and not prev_is_img:
                 if (cut_no == 2 and p_seen == max(2, p_total // 3 + 1)) or (cut_no == 3 and p_seen == max(4, (p_total * 2) // 3 + 1)):
                     out.append(
                         f'<p style="margin:24px 0 12px 0;border-top:3px solid #111111;padding-top:5px;'
@@ -550,7 +569,13 @@ def render_rouge_cover(
                         f"CUT　0{cut_no}</p>"
                     )
                     cut_no += 1
-            out.append(f'<p style="{body_css}">{inline(b["text"])}</p>')
+            if not has_h2 and "**" in b["text"]:
+                out.append(
+                    f'<section style="margin:18px 0;padding:10px 0 10px 14px;border-left:4px solid #BE1826;background:#FAFAFA;">'
+                    f'<p style="margin:0;font-size:16px;line-height:1.82;color:#111111;font-weight:600;text-align:left;">{inline(b["text"])}</p></section>'
+                )
+            else:
+                out.append(f'<p style="{body_css}">{inline(b["text"])}</p>')
 
     out.append(_render_refs(refs, "#111111", "#BE1826", "#555555"))
 
@@ -638,44 +663,37 @@ def render_city_pocket(
         if bt == "img":
             img_no += 1
             cap_txt = _clean_caption(b["alt"])
-            # Case A: Image has a concise real caption (4..58 chars) -> 64%/36% two-column photo + caption spread
-            if cap_txt and 4 <= len(cap_txt) <= 58:
-                out.append(
-                    f'<table style="width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;margin:20px 0 22px 0;"><tr>'
-                    f'<td style="width:64%;padding:0 10px 0 0;vertical-align:top;">'
-                    f'<img src="{esc(b["src"])}" alt="{esc(cap_txt)}" style="display:block;width:100%;height:auto;border-radius:14px;margin:0;" /></td>'
-                    f'<td style="width:36%;padding:13px 12px;vertical-align:bottom;background:#EEF2F7;border-radius:14px;">'
-                    f'<p style="margin:0 0 6px 0;font-family:{MONO_STACK};font-size:10.5px;font-weight:700;color:#50688D;letter-spacing:1px;">NOTE 0{img_no}</p>'
-                    f'<p style="margin:0;font-size:13px;line-height:1.68;color:#243955;text-align:left;">{esc(cap_txt)}</p></td>'
-                    f"</tr></table>"
-                )
-            # Case B: Uncaptioned photo followed by a concise 24..78 char plain paragraph -> pair them into a true 62%/38% editorial spread!
-            elif (
+            # Pair uncaptioned photo + concise 28..76 char editorial paragraph into a balanced 58%/42% spread;
+            # NEVER squeeze horizontal photos into a narrow column just for a 10-char alt caption (avoids huge empty gray box!).
+            if (
                 not cap_txt
                 and idx + 1 < n_exp
                 and expanded[idx + 1]["type"] == "p"
-                and 24 <= len(expanded[idx + 1]["text"]) <= 78
+                and 28 <= len(expanded[idx + 1]["text"]) <= 76
             ):
                 side_p = expanded[idx + 1]["text"]
                 p_seen += 1
                 idx += 1  # consume paired side paragraph
                 out.append(
                     f'<table style="width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;margin:20px 0 22px 0;"><tr>'
-                    f'<td style="width:62%;padding:0 10px 0 0;vertical-align:top;">'
+                    f'<td style="width:58%;padding:0 10px 0 0;vertical-align:top;">'
                     f'<img src="{esc(b["src"])}" alt="现场配图" style="display:block;width:100%;height:auto;border-radius:14px;margin:0;" /></td>'
-                    f'<td style="width:38%;padding:14px 12px;vertical-align:middle;background:#EEF2F7;border-radius:14px;">'
+                    f'<td style="width:42%;padding:14px 13px;vertical-align:middle;background:#EEF2F7;border-radius:14px;">'
                     f'<p style="margin:0 0 8px 0;font-family:{MONO_STACK};font-size:10.5px;font-weight:700;color:#50688D;letter-spacing:1px;">FOCUS 0{img_no}</p>'
                     f'<p style="margin:0;font-size:14.5px;line-height:1.75;color:#243955;font-weight:600;text-align:left;">{inline(side_p)}</p></td>'
                     f"</tr></table>"
                 )
             else:
                 cap_bottom = (
-                    f'<p style="margin:10px 4px 0 4px;font-size:12.5px;line-height:1.6;color:#50688D;text-align:left;">{esc(cap_txt)}</p>'
+                    f'<p style="margin:10px 4px 2px 4px;font-size:12.5px;line-height:1.6;color:#50688D;text-align:left;">'
+                    f'<span style="display:inline-block;background:#243955;color:#FFFFFF;border-radius:999px;padding:1px 8px;'
+                    f'font-family:{MONO_STACK};font-size:10px;font-weight:700;margin-right:7px;vertical-align:middle;">SHOT 0{img_no}</span>'
+                    f'<span style="vertical-align:middle;">{esc(cap_txt)}</span></p>'
                     if cap_txt
                     else ""
                 )
                 out.append(
-                    f'<section style="margin:20px 0 22px 0;padding:8px;background:#EEF2F7;border-radius:16px;">'
+                    f'<section style="margin:20px 0 24px 0;padding:8px;background:#EEF2F7;border-radius:16px;">'
                     f'<img src="{esc(b["src"])}" alt="{esc(cap_txt or "配图")}" style="display:block;width:100%;height:auto;border-radius:12px;margin:0;" />'
                     f"{cap_bottom}</section>"
                 )
@@ -722,14 +740,21 @@ def render_city_pocket(
         elif bt == "p":
             p_seen += 1
             prev_is_img = (idx > 0 and expanded[idx - 1]["type"] == "img")
-            if not has_h2 and not has_gossip and p_total >= 5 and dot_stage <= 2 and not prev_is_img:
+            if not has_h2 and not has_gossip and p_total >= 3 and dot_stage <= 2 and not prev_is_img:
                 if (dot_stage == 1 and p_seen == max(2, p_total // 3 + 1)) or (dot_stage == 2 and p_seen == max(4, (p_total * 2) // 3 + 1)):
                     dots = "●　○　○" if dot_stage == 1 else "○　●　○"
                     out.append(
-                        f'<p style="margin:20px 0 18px 0;text-align:center;color:#50688D;font-size:11px;letter-spacing:4px;">{dots}</p>'
+                        f'<p style="margin:22px 0 16px 0;text-align:center;color:#50688D;font-size:11px;letter-spacing:4px;">{dots}</p>'
                     )
                     dot_stage += 1
-            out.append(f'<p style="{body_css}">{inline(b["text"])}</p>')
+            # Elevate bold-verdict sentences into rounded pocket insight pods on zero-H2 short articles!
+            if not has_h2 and "**" in b["text"]:
+                out.append(
+                    f'<section style="margin:16px 0 18px 0;padding:13px 15px;background:#F4F7FB;border-left:4px solid #243955;border-radius:4px 14px 14px 4px;">'
+                    f'<p style="margin:0;font-size:15.5px;line-height:1.82;color:#1E2E45;text-align:left;">{inline(b["text"])}</p></section>'
+                )
+            else:
+                out.append(f'<p style="{body_css}">{inline(b["text"])}</p>')
         idx += 1
 
     out.append(_render_refs(refs, "#CED9E7", "#243955", "#64748B"))

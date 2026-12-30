@@ -97,6 +97,7 @@ from src.wechat_draft import (
     push_existing_draft_to_wechat,
     regenerate_draft,
 )
+from src.originality_guard import check_web_originality_collision
 from src.writer import audit_article_quality, run_agy_stream_prompt
 
 scheduler = AsyncIOScheduler()
@@ -289,6 +290,11 @@ class DraftUpdateIn(BaseModel):
     digest: str = ""
     markdown: str
     theme_style: str | None = None
+    title_candidates: list[Any] | None = None
+    recipe_note: str | None = None
+    author_comments: list[str] | str | None = None
+    schedule_slot: str | None = None
+    cover_image_url: str | None = None
 
 
 class ExternalArticleIngestIn(BaseModel):
@@ -643,21 +649,59 @@ async def api_update_draft(draft_id: int, body: DraftUpdateIn) -> dict[str, Any]
         if prev_qr.get("deep_polished"):
             q_rep["deep_polished"] = True
         q_rep.update(fmt_stats)
-
-        # Regenerate 900x383 cover whenever title or theme changes
-        cover_url = existing.get("cover_file") or ""
-        if (body.title.strip() != existing["title"]) or (style != existing.get("theme_style")) or not cover_url:
-            cov_fname = f"cover_{draft_id}_{int(datetime.now().timestamp())}.jpg"
-            try:
-                generate_article_cover(
-                    title=body.title.strip(),
-                    account_name=existing["account_name"],
-                    target_path=PREVIEW_DIR / cov_fname,
-                    theme_key=style,
+        try:
+            q_rep.update(
+                await asyncio.to_thread(
+                    check_web_originality_collision,
+                    body.title.strip(),
+                    body.markdown,
+                    str(existing.get("article_role") or "main"),
+                    int(q_rep.get("cjk_chars") or 0),
                 )
-                cover_url = f"/previews/{cov_fname}"
+            )
+        except Exception:
+            pass
+
+        # Preserve real-photo covers (cover_web_*) when switching theme! Only draw typography cover if no real photo cover exists.
+        cover_url = existing.get("cover_file") or ""
+        first_md_img = ""
+        m_img = re.search(r"!\[[^\]]*\]\((https?://[^)\s]+|/previews/[^)\s]+)\)", body.markdown or "")
+        if m_img:
+            first_md_img = m_img.group(1).strip()
+        raw_cov_src = (body.cover_image_url or "").strip() or (first_md_img if not cover_url.startswith("/previews/cover_web_") else "")
+        if raw_cov_src:
+            try:
+                from src.mcp_bridge import _crop_real_cover_image, _download_image_to_previews
+                loc_bg = raw_cov_src if raw_cov_src.startswith("/previews/") else await asyncio.to_thread(_download_image_to_previews, raw_cov_src, "covbg")
+                if loc_bg.startswith("/previews/"):
+                    bg_p = PREVIEW_DIR / loc_bg.split("/previews/", 1)[1]
+                    if bg_p.exists():
+                        role_s = str(existing.get("article_role") or "main")
+                        cf = f"cover_web_{role_s}_{draft_id}_{int(datetime.now().timestamp())}.jpg"
+                        await asyncio.to_thread(_crop_real_cover_image, bg_p, PREVIEW_DIR / cf, role_s)
+                        cover_url = f"/previews/{cf}"
             except Exception:
                 pass
+        elif not cover_url.startswith("/previews/cover_web_"):
+            if (body.title.strip() != existing["title"]) or (style != existing.get("theme_style")) or not cover_url:
+                cov_fname = f"cover_{draft_id}_{int(datetime.now().timestamp())}.jpg"
+                try:
+                    generate_article_cover(
+                        title=body.title.strip(),
+                        account_name=existing["account_name"],
+                        target_path=PREVIEW_DIR / cov_fname,
+                        theme_key=style,
+                    )
+                    cover_url = f"/previews/{cov_fname}"
+                except Exception:
+                    pass
+
+        norm_comments: list[str] | None = None
+        if body.author_comments is not None:
+            if isinstance(body.author_comments, str):
+                norm_comments = [x.strip() for x in body.author_comments.splitlines() if x.strip()][:6]
+            else:
+                norm_comments = [str(x).strip() for x in body.author_comments if str(x).strip()][:6]
 
         updated = update_draft_content(
             draft_id,
@@ -667,6 +711,10 @@ async def api_update_draft(draft_id: int, body: DraftUpdateIn) -> dict[str, Any]
             style,
             cover_file=cover_url,
             quality_report=q_rep,
+            title_candidates=body.title_candidates,
+            recipe_note=body.recipe_note,
+            author_comments=norm_comments,
+            schedule_slot=body.schedule_slot,
         )
         # Refresh standalone preview file immediately so edits show up on preview link
         pf = (updated.get("preview_file") or "").strip()

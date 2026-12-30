@@ -815,22 +815,32 @@ def _render_chao_metro_html(
         return s_esc
 
     def cut(s: str) -> list[str]:
-        if len(s) <= 96 or "；" not in s or any(x in s for x in ("**", "[", "http", "`")):
+        if len(s) <= 78 or "；" not in s or any(x in s for x in ("[", "http", "`")):
             return [s]
         ends: list[int] = []
         stack: list[str] = []
+        in_bold = False
         pairs = dict(zip("“‘「『（《【(", "”’」』）》】)"))
-        for i, ch in enumerate(s, 1):
+        i = 0
+        n_len = len(s)
+        while i < n_len:
+            if s[i : i + 2] == "**":
+                in_bold = not in_bold
+                i += 2
+                continue
+            ch = s[i]
+            pos = i + 1
             if ch in pairs:
                 stack.append(pairs[ch])
             elif stack and ch == stack[-1]:
                 stack.pop()
-            elif not stack and ch in "；。！？" and 32 <= i <= len(s) - 32:
-                ends.append(i)
-        if not ends or stack:
+            elif not stack and not in_bold and ch in "；。！？" and 22 <= pos <= n_len - 22:
+                ends.append(pos)
+            i += 1
+        if not ends or stack or in_bold:
             return [s]
-        n = min(ends, key=lambda i: abs(i - len(s) / 2))
-        return cut(s[:n]) + cut(s[n:])
+        n = min(ends, key=lambda idx: abs(idx - n_len / 2))
+        return cut(s[:n].strip()) + cut(s[n:].strip())
 
     md = re.sub(r"^#\s+[^\n]+\n+", "", (markdown_text or "").strip(), count=1)
     md, fixes = fix_chinese_punctuation_and_pangu(md)
@@ -840,6 +850,8 @@ def _render_chao_metro_html(
     item_pat = r"[1-9][.．、](?!\d)\s*"
 
     md = re.sub(r"^(0[1-9])\n(?=\S)", r"\1 ", md, flags=re.M)
+    # Preserve explicit line breaks after sentence-closing punctuation (；。！？)
+    md = re.sub(r"([。！？；](?:[”’」』）》】*]|\*\*)*)\n(?!\n)", r"\1\n\n", md)
     raw_blocks = re.split(
         r"\n\s*\n|\n(?=(?:" + num_pat + "|" + item_pat + r"|#{2,3}\s|!\[))",
         md,

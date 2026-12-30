@@ -46,6 +46,7 @@ from src.formatter import (
     markdown_to_wechat_html_with_stats,
     pick_random_account_theme,
 )
+from src.originality_guard import check_web_originality_collision
 from src.writer import audit_article_quality
 
 MORNING_SOURCES = ("36氪·8点1氪", "IT之家·早间科技", "虎嗅·早间深度", "财联社·早间电报")
@@ -321,6 +322,16 @@ def ingest_external_written_article(payload: dict[str, Any]) -> dict[str, Any]:
         topic_is_live=True,
     )
     qr.update(fmt_stats)
+    try:
+        orig_check = check_web_originality_collision(
+            title=title,
+            markdown_text=markdown_clean,
+            article_role=role,
+            cjk_chars=int(qr.get("cjk_chars") or 0),
+        )
+        qr.update(orig_check)
+    except Exception:
+        pass
 
     themes = payload.get("themes") or []
     if isinstance(themes, str):
