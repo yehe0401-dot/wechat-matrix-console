@@ -299,6 +299,11 @@ def ingest_external_written_article(payload: dict[str, Any]) -> dict[str, Any]:
     except Exception:
         cover_url = cover_bg_local if cover_bg_local.startswith("/previews/") else ""
 
+    author_comments = payload.get("author_comments") or []
+    if isinstance(author_comments, str):
+        author_comments = [x.strip() for x in author_comments.splitlines() if x.strip()]
+    author_comments = [str(x).strip() for x in author_comments if str(x).strip()][:6]
+
     # Format into dual-mode safe WeChat magazine HTML (zero AI disclosure badge since zero AI images)
     html_out, fmt_stats = markdown_to_wechat_html_with_stats(
         markdown_clean,
@@ -306,7 +311,7 @@ def ingest_external_written_article(payload: dict[str, Any]) -> dict[str, Any]:
         account_name=account["name"],
         aigc_disclosure=False,
         article_role=role,
-        interaction_question=(comments_list[0] if comments_list else ""),
+        interaction_question=(author_comments[0] if author_comments else ""),
     )
     qr = audit_article_quality(
         markdown_clean,
@@ -316,11 +321,6 @@ def ingest_external_written_article(payload: dict[str, Any]) -> dict[str, Any]:
         topic_is_live=True,
     )
     qr.update(fmt_stats)
-
-    author_comments = payload.get("author_comments") or []
-    if isinstance(author_comments, str):
-        author_comments = [x.strip() for x in author_comments.splitlines() if x.strip()]
-    author_comments = [str(x).strip() for x in author_comments if str(x).strip()][:6]
 
     themes = payload.get("themes") or []
     if isinstance(themes, str):
